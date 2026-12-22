@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import uuid4
 
 from fastapi import (
@@ -22,11 +22,10 @@ from pydantic import BaseModel, StringConstraints
 from . import services as ext
 from . import storage
 from .config import MEDIA, env, services
-from .storage import mine
 
 log = logging.getLogger("uvicorn.error")
 STATIC = Path(__file__).parent / "static"
-Archive = Literal["demo", "mine"]
+Archive = str  # demo или id человека
 MAX_AVATAR_PHOTO = 4_500_000  # предел Anam
 
 
@@ -59,12 +58,12 @@ api = APIRouter(prefix="/api")
 
 
 def voice_for(archive: Archive) -> str | None:
-    return (mine["person"]["voiceId"] if archive == "mine" else env("FISH_DEMO_VOICE_ID")) or None
+    return (env("FISH_DEMO_VOICE_ID") if archive == "demo" else storage.own(archive)["person"]["voiceId"]) or None
 
 
 def avatar_for(archive: Archive) -> str | None:
-    """Лицо из .env только у «Примера»: чужое лицо в «Моём архиве» показывать нельзя."""
-    return (mine["person"]["avatarId"] if archive == "mine" else env("ANAM_AVATAR_ID")) or None
+    """Лицо из .env только у «Примера»: у своих людей чужое лицо показывать нельзя."""
+    return (env("ANAM_AVATAR_ID") if archive == "demo" else storage.own(archive)["person"]["avatarId"]) or None
 
 
 @api.get("/state")
@@ -75,6 +74,21 @@ def state(archive: Archive = "demo") -> dict:
         "hasAvatar": bool(avatar_for(archive)),
         **storage.pick(archive),
     }
+
+
+@api.get("/people")
+def people() -> list[dict]:
+    return [
+        {
+            "id": id,
+            "name": one["person"]["name"],
+            "photo": one["person"]["photo"],
+            "hasVoice": bool(one["person"]["voiceId"]),
+            "hasAvatar": bool(one["person"]["avatarId"]),
+            "stories": len(one["stories"]),
+        }
+        for id, one in storage.people.items()
+    ]
 
 
 class Turn(BaseModel):
@@ -118,7 +132,9 @@ async def add_story(
     place: Annotated[Text(120), Form()] = "",
     photo: Annotated[UploadFile | None, File()] = None,
     audio: Annotated[UploadFile | None, File()] = None,
+    archive: Annotated[Archive, Form()] = "mine",
 ) -> dict:
+    owner = storage.own(archive)
     # Сначала проверяем оба файла, потом пишем: иначе при ошибке останутся лишние.
     image = await storage.read_upload(photo, "image") if photo else None
     sound = await storage.read_upload(audio, "audio") if audio else None
@@ -133,21 +149,33 @@ async def add_story(
         "audio": storage.store(*sound) if sound else None,
         "createdAt": datetime.now(UTC).isoformat(),
     }
-    mine["stories"].append(story)
+    owner["stories"].append(story)
     storage.save()
     return story
 
 
 @api.delete("/stories/{story_id}")
 def delete_story(story_id: str) -> dict:
-    story = next((s for s in mine["stories"] if s["id"] == story_id), None)
-    if not story:
+    owner, story = next(
+        ((one, s) for one in storage.people.values() for s in one["stories"] if s["id"] == story_id), (None, None)
+    )
+    if not owner or not story:
         raise HTTPException(404, "Рассказ не найден.")
-    mine["stories"].remove(story)
+    owner["stories"].remove(story)
     storage.save()
     storage.remove(story["audio"])
     storage.remove(story["photo"])
     return {"ok": True}
+
+
+@api.post("/people")
+async def add_person(
+    name: Annotated[Text(80, 1), Form()],
+    years: Annotated[Text(80), Form()] = "",
+    photo: Annotated[UploadFile | None, File()] = None,
+) -> dict:
+    image = await storage.read_upload(photo, "image") if photo else None
+    return _save_person(storage.add_person(), name, years, image)
 
 
 @api.post("/person")
@@ -155,31 +183,45 @@ async def save_person(
     name: Annotated[Text(80, 1), Form()],
     years: Annotated[Text(80), Form()] = "",
     photo: Annotated[UploadFile | None, File()] = None,
+    archive: Annotated[Archive, Form()] = "mine",
 ) -> dict:
-    person = mine["person"]
-    if photo:
-        new = storage.store(*await storage.read_upload(photo, "image"))
+    storage.own(archive)
+    image = await storage.read_upload(photo, "image") if photo else None
+    return _save_person(archive, name, years, image)
+
+
+def _save_person(archive: Archive, name: str, years: str, image: tuple[bytes, str] | None) -> dict:
+    person = storage.own(archive)["person"]
+    if image:
         storage.remove(person["photo"])
-        person["photo"] = new
+        person["photo"] = storage.store(*image)
     person.update(name=name, years=years)
     storage.save()
-    return person
+    return {"id": archive}
 
 
 class ConsentIn(BaseModel):
     consent: bool
+    archive: Archive = "mine"
+
+
+class VoiceIn(ConsentIn):
+    stories: list[str] | None = None  # из каких записей делать клон; не указано: из последних
 
 
 @api.post("/voice")
-async def clone_voice(body: ConsentIn) -> dict:
+async def clone_voice(body: VoiceIn) -> dict:
     if not body.consent:
         raise HTTPException(400, "Без согласия владельца голоса клон не создаётся.")
-    names = [s["audio"] for s in mine["stories"] if s["audio"]][-10:]
+    owner = storage.own(body.archive)
+    person = owner["person"]
+    names = [s["audio"] for s in owner["stories"] if s["audio"] and (body.stories is None or s["id"] in body.stories)]
+    names = names[-10:]
     if not names:
-        raise HTTPException(400, "Сначала запишите голосом или загрузите хотя бы один рассказ.")
-    old = mine["person"]["voiceId"]
+        raise HTTPException(400, "Нужна хотя бы одна запись голоса этого человека.")
+    old = person["voiceId"]
     voice_id = await ext.create_voice([(n, storage.media_path(n).read_bytes()) for n in names])
-    mine["person"].update(voiceId=voice_id, consentAt=datetime.now(UTC).isoformat())
+    person.update(voiceId=voice_id, consentAt=datetime.now(UTC).isoformat())
     storage.save()
     if old:
         try:
@@ -221,18 +263,19 @@ async def tts_pcm(body: TtsIn) -> StreamingResponse:
 
 @api.post("/avatar")
 async def create_avatar(body: ConsentIn) -> dict:
-    """Видеоаватар «Моего архива» из портрета владельца."""
+    """Видеоаватар человека из его портрета."""
     if not body.consent:
         raise HTTPException(400, "Без согласия человека на фото аватар не создаётся.")
-    photo = mine["person"]["photo"]
+    person = storage.own(body.archive)["person"]
+    photo = person["photo"]
     if not photo:
         raise HTTPException(400, "Сначала добавьте портрет.")
     data = storage.media_path(photo).read_bytes()
     if len(data) > MAX_AVATAR_PHOTO:
         raise HTTPException(400, "Портрет больше 4,5 МБ. Выберите фото поменьше.")
-    old = mine["person"]["avatarId"]
+    old = person["avatarId"]
     avatar_id = await ext.create_avatar(photo, data)
-    mine["person"].update(avatarId=avatar_id, avatarConsentAt=datetime.now(UTC).isoformat())
+    person.update(avatarId=avatar_id, avatarConsentAt=datetime.now(UTC).isoformat())
     storage.save()
     if old:
         try:
@@ -258,13 +301,15 @@ async def avatar_session(body: AvatarSessionIn) -> dict:
 
 
 @api.delete("/archive")
-async def wipe() -> dict:
+async def wipe(archive: Archive = "mine") -> dict:
+    """Удаляет человека целиком."""
+    person = storage.own(archive)["person"]
     # Сначала голос и лицо у сторонних сервисов: если не вышло, архив остаётся и можно повторить.
-    if voice := mine["person"]["voiceId"]:
+    if voice := person["voiceId"]:
         await ext.delete_voice(voice)
-    if avatar := mine["person"]["avatarId"]:
+    if avatar := person["avatarId"]:
         await ext.delete_avatar(avatar)
-    storage.reset()
+    storage.remove_person(archive)
     return {"ok": True}
 
 

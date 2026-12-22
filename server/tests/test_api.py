@@ -110,7 +110,7 @@ def test_voice_consent_cache_and_wipe(monkeypatch):
     assert client.get("/api/state?archive=mine").json()["stories"]
     monkeypatch.setattr(ext, "delete_voice", delete)
     assert client.delete("/api/archive").status_code == 200
-    assert list(MEDIA.iterdir()) == [] and not storage.mine["person"]["voiceId"]
+    assert list(MEDIA.iterdir()) == [] and not storage.people["mine"]["person"]["voiceId"]
 
 
 def test_avatar_from_portrait(monkeypatch):
@@ -156,16 +156,16 @@ def test_avatar_from_portrait(monkeypatch):
 
     monkeypatch.setattr(ext, "delete_avatar", refuse)
     assert client.delete("/api/archive").status_code == 502
-    assert storage.mine["person"]["avatarId"] == "face-2"
+    assert storage.people["mine"]["person"]["avatarId"] == "face-2"
     monkeypatch.setattr(ext, "delete_avatar", delete)
     assert client.delete("/api/archive").status_code == 200
-    assert calls[-1] == "delete face-2" and not storage.mine["person"]["avatarId"]
+    assert calls[-1] == "delete face-2" and not storage.people["mine"]["person"]["avatarId"]
 
 
 def test_archive_saved_before_avatars_still_opens():
     old = {"person": {"name": "Айгуль", "years": "", "photo": None, "consentAt": None, "voiceId": None}, "stories": []}
     storage.DB.write_text(json.dumps(old), "utf-8")
-    person = storage._load()["person"]
+    person = storage._load()["mine"]["person"]
     assert person["name"] == "Айгуль" and person["avatarId"] is None
 
 
@@ -278,3 +278,48 @@ def test_alem_answer_with_noise_is_understood(monkeypatch, strict):
     r = client.post("/api/ask", json={"archive": "demo", "question": "Где вы встретились?"}).json()
     assert r == {"found": True, "answer": "На вокзале.", "sources": [{"id": "demo-1", "quote": quote}]}
     assert len(seen) == (2 if strict else 1)
+
+
+def test_each_person_has_own_voice_face_and_stories(monkeypatch):
+    used, deleted = [], []
+
+    async def create_voice(clips):
+        used.append([name for name, _ in clips])
+        return f"voice-{len(used)}"
+
+    async def create_avatar(name, _):
+        return f"face-{name}"
+
+    async def delete(id):
+        deleted.append(id)
+
+    monkeypatch.setattr(ext, "create_voice", create_voice)
+    monkeypatch.setattr(ext, "create_avatar", create_avatar)
+    monkeypatch.setattr(ext, "delete_voice", delete)
+    monkeypatch.setattr(ext, "delete_avatar", delete)
+    first = add(audio=("a", M4A)).json()
+    assert client.post("/api/people", data={"name": "Дед"}, files={"photo": ("p", M4A)}).status_code == 400
+    assert len(client.get("/api/people").json()) == 1  # из-за плохого фото пустой человек не появляется
+    other = client.post("/api/people", data={"name": "Дед"}, files={"photo": ("p", JPG)}).json()["id"]
+    own = [
+        client.post("/api/stories", data={"text": "Я пас овец.", "archive": other}, files={"audio": ("a", M4A)}).json()
+        for _ in range(2)
+    ]
+
+    def clone(**body):
+        return client.post("/api/voice", json={"consent": True, **body}).status_code
+
+    assert clone(archive=other, stories=[own[0]["id"]]) == 200 and clone() == 200
+    assert used == [[own[0]["audio"]], [first["audio"]]]
+    assert clone(archive=other, stories=[first["id"]]) == 400  # чужая запись в клон не попадёт
+    assert client.post("/api/avatar", json={"consent": True, "archive": other}).status_code == 200
+    mine, his = client.get("/api/people").json()
+    assert mine["hasVoice"] and not mine["hasAvatar"] and mine["stories"] == 1
+    assert his["id"] == other and his["name"] == "Дед" and his["hasAvatar"] and his["stories"] == 2
+    assert list(storage._load()) == ["mine", other]
+
+    assert client.delete(f"/api/archive?archive={other}").status_code == 200
+    assert deleted[0] == "voice-1" and deleted[1].startswith("face-")
+    assert [f.name for f in MEDIA.iterdir()] == [first["audio"]]
+    assert client.get(f"/api/state?archive={other}").status_code == 404
+    assert client.delete("/api/archive?archive=demo").status_code == 404

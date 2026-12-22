@@ -21,7 +21,9 @@ if (Platform.OS !== 'web') AppState.addEventListener('change', (status) => focus
 const ARCHIVE = ['archive'] as const;
 
 export const useArchiveState = (archive: ArchiveName) =>
-  useQuery({ queryKey: [...ARCHIVE, archive], queryFn: () => api.state(archive) });
+  useQuery({ queryKey: [...ARCHIVE, 'state', archive], queryFn: () => api.state(archive) });
+
+export const usePeople = () => useQuery({ queryKey: [...ARCHIVE, 'people'], queryFn: () => api.people() });
 
 /** Изменение архива. Готово, когда экраны получили новые данные. */
 function useArchiveMutation<V, R>(mutationFn: (input: V) => Promise<R>) {
@@ -29,15 +31,15 @@ function useArchiveMutation<V, R>(mutationFn: (input: V) => Promise<R>) {
   return useMutation({ mutationFn, onSuccess: () => client.invalidateQueries({ queryKey: ARCHIVE }) });
 }
 
-type NewStory = { fields: Record<string, string>; photo: string | null; audio: string | null };
-type NewPerson = { name: string; years: string; photo: string | null };
+type NewStory = { archive: ArchiveName; fields: Record<string, string>; photo: string | null; audio: string | null };
+type NewPerson = { archive: ArchiveName | null; name: string; years: string; photo: string | null };
 
-export const useAddStory = () => useArchiveMutation(({ fields, photo, audio }: NewStory) => api.addStory(fields, photo, audio));
+export const useAddStory = () => useArchiveMutation(({ archive, fields, photo, audio }: NewStory) => api.addStory(archive, fields, photo, audio));
 export const useDeleteStory = () => useArchiveMutation((id: string) => api.deleteStory(id));
-export const useSavePerson = () => useArchiveMutation(({ name, years, photo }: NewPerson) => api.savePerson(name, years, photo));
-export const useCloneVoice = () => useArchiveMutation((_: void) => api.cloneVoice());
-export const useCreateAvatar = () => useArchiveMutation((_: void) => api.createAvatar());
-export const useWipe = () => useArchiveMutation((_: void) => api.wipe());
+export const useSavePerson = () => useArchiveMutation(({ archive, name, years, photo }: NewPerson) => api.savePerson(archive, name, years, photo));
+export const useCloneVoice = () => useArchiveMutation((v: { archive: ArchiveName; stories: string[] }) => api.cloneVoice(v.archive, v.stories));
+export const useCreateAvatar = () => useArchiveMutation((archive: ArchiveName) => api.createAvatar(archive));
+export const useWipe = () => useArchiveMutation((archive: ArchiveName) => api.wipe(archive));
 
 export const useAsk = () =>
   useMutation({ mutationFn: (v: { archive: ArchiveName; question: string; history: Turn[] }) => api.ask(v.archive, v.question, v.history) });

@@ -3,12 +3,13 @@ import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { ArchiveSwitch } from '../../components/ArchiveSwitch';
 import { Appear, Press } from '../../components/motion';
 import { Screen } from '../../components/Screen';
 import { Sheet } from '../../components/Sheet';
-import { Button, Card, Field, IconButton, PhotoField, Row, T } from '../../components/ui';
+import { Button, Card, Field, IconButton, type IconName, PhotoField, Row, T } from '../../components/ui';
 import { Wave } from '../../components/Wave';
-import { useArchive } from '../../lib/archive';
+import { nameOf, useArchive } from '../../lib/archive';
 import { pickAudio } from '../../lib/audioFile';
 import { confirmDelete, notifyError, toast } from '../../lib/dialogs';
 import { haptics } from '../../lib/haptics';
@@ -34,7 +35,7 @@ const MAX_TEXT = 20000;
 const EMPTY = { text: '', title: '', year: '', place: '' };
 
 export default function RecordScreen() {
-  const { state, choose } = useArchive();
+  const { state, choose, own, people } = useArchive();
   const { mutateAsync: transcribe } = useTranscribe();
   const { mutateAsync: addStory } = useAddStory();
   const { mutateAsync: askFollowup } = useFollowup();
@@ -52,6 +53,7 @@ export default function RecordScreen() {
 
   const [topic, planned] = QUESTIONS[index % QUESTIONS.length];
   const question = followup ?? planned;
+  const owner = nameOf(people.find((p) => p.id === own));
   const asked = fromFile ? '' : question;
   const set = (key: keyof typeof EMPTY) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -99,12 +101,12 @@ export default function RecordScreen() {
   };
 
   const save = async () => {
-    await addStory({ fields: { ...form, question: asked }, photo, audio });
+    await addStory({ archive: own, fields: { ...form, question: asked }, photo, audio });
     clear();
     const id = draft.current;
     if (asked) next();
-    choose('mine');
-    toast('Рассказ сохранён в «Мой архив»');
+    choose(own);
+    toast(`Рассказ сохранён: ${owner}`);
     // Уточнение приятно, но не обязательно: ошибку не показываем.
     askFollowup({ question: asked, answer: form.text }).then((q) => q && id === draft.current && setFollowup(q)).catch(() => {});
   };
@@ -138,7 +140,7 @@ export default function RecordScreen() {
   return (
     <Screen
       title={editing ? 'Новый рассказ' : 'Записать'}
-      action={editing && !mic.recording ? <IconButton icon="close" label="Удалить черновик" onPress={discard} /> : undefined}>
+      action={editing && !mic.recording ? <IconButton icon="close" label="Удалить черновик" onPress={discard} /> : !editing && !mic.recording ? <ArchiveSwitch ownOnly /> : undefined}>
       {!fromFile && <View style={[styles.stage, editing && styles.stageSmall]}>
         <View style={styles.topic}>
           <T kind="label" style={styles.onBrandSoft}>{heading}</T>
@@ -150,14 +152,16 @@ export default function RecordScreen() {
         {!editing && (
           <View style={styles.recorder}>
             <Wave active={mic.recording} color={mic.recording ? colors.onBrand : colors.onBrandSoft} height={56} bars={23} />
-            <Press
-              accessibilityLabel={mic.recording ? 'Остановить запись' : 'Записать голос'}
-              scaleTo={0.92}
-              onPress={toggleMic}
-              style={styles.mic}>
-              <Ionicons name={mic.recording ? 'stop' : 'mic'} size={34} color={colors.onBrand} />
-            </Press>
-            <T kind="label" style={[styles.onBrand, styles.time]}>{mic.recording ? clock(mic.seconds) : 'Нажмите и рассказывайте'}</T>
+            <View style={styles.choices}>
+              <Choice
+                live
+                icon={mic.recording ? 'stop' : 'mic'}
+                label={mic.recording ? 'Остановить запись' : 'Записать голос'}
+                title={mic.recording ? clock(mic.seconds) : 'Записать голос'}
+                onPress={toggleMic}
+              />
+              {!mic.recording && <Choice icon="folder-open" label="Загрузить аудиофайл" title="Выбрать файл" onPress={upload} />}
+            </View>
           </View>
         )}
       </View>}
@@ -170,10 +174,9 @@ export default function RecordScreen() {
           </View>
           {!mic.recording && (
             <Card>
-              <Row first icon="folder-open-outline" title="Загрузить аудиофайл" value="Готовая запись или голосовое сообщение" end="chevron-forward" onPress={upload} />
-              <Row icon="create-outline" title="Написать текстом" end="chevron-forward" onPress={() => setWriting(true)} />
-              <Row icon="book-outline" title="К моим рассказам" end="chevron-forward" onPress={() => {
-                choose('mine');
+              <Row first icon="create-outline" title="Написать текстом" end="chevron-forward" onPress={() => setWriting(true)} />
+              <Row icon="book-outline" title="К рассказам" end="chevron-forward" onPress={() => {
+                choose(own);
                 router.navigate('/stories');
               }} />
             </Card>
@@ -215,7 +218,7 @@ export default function RecordScreen() {
           ) : (
             <Button kind="quiet" icon="chevron-down" title="Описать подробнее" onPress={() => setDetails(true)} disabled={mic.recording} />
           )}
-          <Button title="Сохранить в мой архив" onPress={save} disabled={mic.recording || !form.text.trim()} />
+          <Button title={`Сохранить: ${owner}`} onPress={save} disabled={mic.recording || !form.text.trim()} />
         </Appear>
       )}
 
@@ -238,6 +241,20 @@ export default function RecordScreen() {
   );
 }
 
+type ChoiceProps = { icon: IconName; label: string; title: string; live?: boolean; onPress: () => void };
+
+/** Крупная кнопка на карточке вопроса: записать сейчас или взять готовый файл. */
+function Choice({ icon, label, title, live, onPress }: ChoiceProps) {
+  return (
+    <Press accessibilityLabel={label} scaleTo={0.92} onPress={onPress} style={styles.choice}>
+      <View style={[styles.circle, live && styles.circleLive]}>
+        <Ionicons name={icon} size={34} color={colors.onBrand} />
+      </View>
+      <T kind="label" style={[styles.onBrand, styles.time, styles.centered]}>{title}</T>
+    </Press>
+  );
+}
+
 const styles = StyleSheet.create({
   grow: { flex: 1 },
   onBrand: { color: colors.onBrand },
@@ -246,7 +263,11 @@ const styles = StyleSheet.create({
   stageSmall: { padding: space.l, gap: space.xs, borderRadius: radius.m },
   topic: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   recorder: { alignItems: 'center', gap: 16, paddingTop: space.s },
-  mic: { width: 88, height: 88, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.live },
+  choices: { flexDirection: 'row', justifyContent: 'center', gap: space.l, alignSelf: 'stretch' },
+  choice: { flex: 1, maxWidth: 150, alignItems: 'center', gap: space.m },
+  circle: { width: 88, height: 88, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.brandRaised },
+  circleLive: { backgroundColor: colors.live },
+  centered: { textAlign: 'center' },
   time: { fontVariant: ['tabular-nums'] },
   pair: { flexDirection: 'row', gap: space.m },
   half: { flex: 1, paddingHorizontal: space.m },

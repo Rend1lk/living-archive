@@ -27,7 +27,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Разговор', tabBarIcon: icon('chatbubble-outline') }} />
       <Tabs.Screen name="stories" options={{ title: 'Рассказы', tabBarIcon: icon('book-outline') }} />
       <Tabs.Screen name="record" options={{ title: 'Записать', tabBarIcon: icon('mic-outline') }} />
-      <Tabs.Screen name="person" options={{ title: 'Владелец', tabBarIcon: icon('person-outline') }} />
+      <Tabs.Screen name="person" options={{ title: 'Люди', tabBarIcon: icon('people-outline') }} />
     </Tabs>
   );
 }

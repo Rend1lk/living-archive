@@ -1,4 +1,8 @@
-export type ArchiveName = 'demo' | 'mine';
+/** 'demo' или id человека. */
+export type ArchiveName = string;
+
+/** Человек в списке: чьи рассказы, голос и аватар. */
+export type Someone = { id: string; name: string; photo: string | null; hasVoice: boolean; hasAvatar: boolean; stories: number };
 
 export type Person = { name: string; years: string; photo: string | null; fictional?: boolean };
 

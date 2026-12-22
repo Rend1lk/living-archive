@@ -18,7 +18,7 @@ import { Portrait } from '../../components/Portrait';
 import { storyMeta, StorySheet } from '../../components/StorySheet';
 import { Button, Card, Empty, IconButton, Row, T } from '../../components/ui';
 import { Wave } from '../../components/Wave';
-import { useArchive } from '../../lib/archive';
+import { nameOf, useArchive } from '../../lib/archive';
 import { notify } from '../../lib/dialogs';
 import { haptics } from '../../lib/haptics';
 import { useAsk, useTranscribe } from '../../lib/queries';
@@ -158,7 +158,7 @@ function Talk() {
     .filter((q) => !log.some((e) => e.question === q));
   const voiceNote = hasVoice ? 'Голос создан ИИ.' : 'Читает голос телефона, это не клон.';
   const answerNote = services.llm ? 'Отвечает ИИ: по рассказам из архива, а если их не хватает, от себя.' : 'Ответы показаны дословно из рассказов.';
-  const name = person.name || 'Мой архив';
+  const name = nameOf(person);
 
   const send = () => askAloud(question);
   const toggleMic = () => {

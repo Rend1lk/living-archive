@@ -1,7 +1,7 @@
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import type { Answer, ArchiveName, ArchiveState, Story, Turn } from './types';
+import type { Answer, ArchiveName, ArchiveState, Someone, Story, Turn } from './types';
 
 /** Файл с телефона для FormData. На вебе вместо File из expo-file-system нужен Blob. */
 async function filePart(uri: string): Promise<Blob> {
@@ -49,22 +49,26 @@ export function createApi(url: string) {
     media: (name: string) => `${url}/media/${encodeURIComponent(name)}`,
     avatarPage: (archive: ArchiveName) => `${url}/avatar#archive=${archive}`,
     state: (archive: ArchiveName) => request<ArchiveState>('GET', `/api/state?archive=${archive}`, undefined, 10_000),
+    people: () => request<Someone[]>('GET', '/api/people', undefined, 10_000),
     ask: (archive: ArchiveName, question: string, history: Turn[]) =>
       request<Answer>('POST', '/api/ask', { archive, question, history }),
     transcribe: async (uri: string) =>
       (await request<{ text: string }>('POST', '/api/transcribe', await form({}, { file: uri }))).text,
     followup: async (question: string, answer: string) =>
       (await request<{ question: string | null }>('POST', '/api/followup', { question, answer })).question,
-    addStory: async (fields: Record<string, string>, photo: string | null, audio: string | null) =>
-      request<Story>('POST', '/api/stories', await form(fields, { photo, audio })),
+    addStory: async (archive: ArchiveName, fields: Record<string, string>, photo: string | null, audio: string | null) =>
+      request<Story>('POST', '/api/stories', await form({ ...fields, archive }, { photo, audio })),
     deleteStory: (id: string) => request('DELETE', `/api/stories/${id}`),
-    savePerson: async (name: string, years: string, photo: string | null) =>
-      request('POST', '/api/person', await form({ name, years }, { photo })),
-    cloneVoice: () => request('POST', '/api/voice', { consent: true }),
-    createAvatar: () => request('POST', '/api/avatar', { consent: true }, 170_000),
+    /** archive null добавляет нового человека. */
+    savePerson: async (archive: ArchiveName | null, name: string, years: string, photo: string | null) =>
+      (archive
+        ? await request<{ id: string }>('POST', '/api/person', await form({ name, years, archive }, { photo }))
+        : await request<{ id: string }>('POST', '/api/people', await form({ name, years }, { photo }))).id,
+    cloneVoice: (archive: ArchiveName, stories: string[]) => request('POST', '/api/voice', { consent: true, archive, stories }),
+    createAvatar: (archive: ArchiveName) => request('POST', '/api/avatar', { consent: true, archive }, 170_000),
     speech: async (archive: ArchiveName, text: string) =>
       (await request<{ file: string }>('POST', '/api/tts', { archive, text })).file,
-    wipe: () => request('DELETE', '/api/archive'),
+    wipe: (archive: ArchiveName) => request('DELETE', `/api/archive?archive=${archive}`),
   };
 }
 

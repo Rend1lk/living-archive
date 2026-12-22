@@ -30,8 +30,8 @@ export default function TabsLayout() {
         <Trigger.Label>Записать</Trigger.Label>
       </Trigger>
       <Trigger name="person" disableAutomaticContentInsets>
-        <Trigger.Icon sf={{ default: 'person', selected: 'person.fill' }} md="person" />
-        <Trigger.Label>Владелец</Trigger.Label>
+        <Trigger.Icon sf={{ default: 'person.2', selected: 'person.2.fill' }} md="group" />
+        <Trigger.Label>Люди</Trigger.Label>
       </Trigger>
     </NativeTabs>
   );

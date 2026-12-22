@@ -11,7 +11,7 @@ import { T } from './ui';
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 /** Портрет или инициалы. Пока человек говорит, от портрета расходятся круги. */
-export function Portrait({ person, size, talking = false }: { person: Person; size: number; talking?: boolean }) {
+export function Portrait({ person, size, talking = false }: { person: Pick<Person, 'name' | 'photo'>; size: number; talking?: boolean }) {
   const { api } = useArchive();
   const still = useReduceMotion();
   const [ring] = useState(() => new Animated.Value(0));

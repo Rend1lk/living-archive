@@ -25,8 +25,8 @@ export default function StoriesScreen() {
   const [open, setOpen] = useState(false);
   const stories = [...(state?.stories ?? [])].sort(byYear);
   const note = !stories.length ? undefined
-    : archive === 'demo' ? 'Это пример. Свои рассказы вы увидите в «Моём архиве».'
-    : 'Архив отвечает на вопросы только тем, что записано здесь.';
+    : archive === 'demo' ? 'Это пример. Чтобы открыть своего человека, нажмите кнопку справа.'
+    : 'Отсюда ИИ берёт воспоминания для разговора.';
 
   const remove = async (s: Story) => {
     if (!(await confirmDelete(`Удалить рассказ «${s.title}» вместе с записью и фото?`))) return;
@@ -45,7 +45,7 @@ export default function StoriesScreen() {
       {state && !stories.length && (
         <Empty
           icon="book-outline"
-          title="Здесь будут ваши рассказы"
+          title="Здесь будут рассказы"
           text="Ответьте голосом на один вопрос. Этого хватит, чтобы начать архив."
           action={<Button title="Записать первый" onPress={() => router.navigate('/record')} />}
         />
@@ -62,7 +62,7 @@ export default function StoriesScreen() {
           ))}
         </View>
       )}
-      <StorySheet story={reading} open={open} onClose={() => setOpen(false)} onDelete={archive === 'mine' ? remove : undefined} />
+      <StorySheet story={reading} open={open} onClose={() => setOpen(false)} onDelete={archive !== 'demo' ? remove : undefined} />
     </Screen>
   );
 }

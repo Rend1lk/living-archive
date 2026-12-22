@@ -147,6 +147,8 @@ type RowProps = {
   title: string;
   value?: string;
   icon?: IconName;
+  /** Вместо значка слева, например портрет. */
+  media?: ReactNode;
   /** Значок справа: шеврон, стрелка, галочка. */
   end?: IconName;
   first?: boolean;
@@ -155,11 +157,11 @@ type RowProps = {
   onPress?: () => void;
 };
 
-export function Row({ title, value, icon, end, first, selected, danger, onPress }: RowProps) {
+export function Row({ title, value, icon, media, end, first, selected, danger, onPress }: RowProps) {
   const color = danger ? colors.danger : colors.brand;
   const content = (
     <>
-      {icon && <Ionicons name={icon} size={20} color={color} />}
+      {media ?? (icon && <Ionicons name={icon} size={20} color={color} />)}
       <View style={[styles.rowBody, !first && styles.rowLine]}>
         <View style={styles.grow}>
           <T style={danger && { color }}>{title}</T>

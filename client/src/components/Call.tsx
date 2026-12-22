@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { nameOf } from '../lib/archive';
 import { haptics } from '../lib/haptics';
 import { useTranscribe } from '../lib/queries';
 import { colors, fonts, radius, space } from '../lib/theme';
@@ -55,7 +56,7 @@ export function Call(props: Props) {
         : (
           <View style={[styles.fill, styles.center]}>
             <Portrait person={props.person} size={132} />
-            <T kind="title" style={styles.light}>{props.person.name || 'Мой архив'}</T>
+            <T kind="title" style={styles.light}>{nameOf(props.person)}</T>
             <T style={styles.reason} accessibilityLiveRegion="polite">{ended}</T>
             <View style={styles.after}>
               <Button title="Позвонить снова" icon="videocam-outline" kind="quiet" onPress={redial} />
@@ -193,7 +194,7 @@ function Live({ person, url, canListen, micOn, ask, onClose, onDrop }: Props & {
     thinking: 'Вспоминаю…',
     speaking: 'Коснитесь, чтобы перебить',
   }[phase];
-  const name = person.name || 'Мой архив';
+  const name = nameOf(person);
 
   return (
     <View style={styles.fill}>
