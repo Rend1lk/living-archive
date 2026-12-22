@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { speechEnd } from './speechEnd';
-import { useRecording } from './useRecording';
+import { setMicMode, useRecording } from './useRecording';
 
 const TICK = 100;
 const MAX_PHRASE = 40; // секунд
@@ -9,7 +9,7 @@ const RESTART = 20_000; // мс тишины: начинаем запись за
 
 /** Слушает, пока on. Каждую законченную фразу отдаёт в onPhrase, кнопку нажимать не нужно. */
 export function useListening(on: boolean, onPhrase: (uri: string) => void, onDenied: () => void) {
-  const { recording, start, stop, cancel, status } = useRecording(MAX_PHRASE, onPhrase);
+  const { recording, start, stop, cancel, status } = useRecording(MAX_PHRASE, onPhrase, true);
   const [hearing, setHearing] = useState(false);
   const [round, setRound] = useState(0);
   // Микрофон включается не мгновенно, поэтому команды идут строго по очереди.
@@ -18,6 +18,15 @@ export function useListening(on: boolean, onPhrase: (uri: string) => void, onDen
   useEffect(() => {
     latest.current = { start, stop, cancel, status, onDenied };
   });
+
+  // Режим записи держим весь звонок: переключение на каждой реплике дёргает звук и видео на iPhone.
+  useEffect(() => {
+    const mode = (value: boolean) => {
+      queue.current = queue.current.then(() => setMicMode(value)).catch(() => {});
+    };
+    mode(true);
+    return () => mode(false);
+  }, []);
 
   useEffect(() => {
     if (!on) return;

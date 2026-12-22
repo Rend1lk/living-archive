@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { AppState, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Animated, AppState, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptics } from '../lib/haptics';
@@ -13,7 +15,7 @@ import { useKeyboardOpen } from '../lib/useKeyboardOpen';
 import { useListening } from '../lib/useListening';
 import { clock } from '../lib/useRecording';
 import { Avatar, type AvatarEvent, type AvatarHandle } from './Avatar';
-import { Appear, Press } from './motion';
+import { Appear, nativeDriver, Press } from './motion';
 import { Portrait } from './Portrait';
 import { Button, IconButton, type IconName, T } from './ui';
 import { Wave } from './Wave';
@@ -137,9 +139,13 @@ function Live({ person, url, canListen, micOn, ask, onClose, onDrop }: Props & {
   useEffect(() => () => void turn.current++, []);
 
   const drop = useRef(onDrop);
+  const handle = useRef(onAvatar);
   useEffect(() => {
     drop.current = onDrop;
+    handle.current = onAvatar;
   });
+  // Постоянная ссылка: видео не перерисовывается вместе с экраном.
+  const onEvent = useCallback((e: AvatarEvent) => handle.current(e), []);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'background') drop.current('Звонок завершён: приложение свернули.');
@@ -191,14 +197,12 @@ function Live({ person, url, canListen, micOn, ask, onClose, onDrop }: Props & {
 
   return (
     <View style={styles.fill}>
-      <Avatar ref={avatar} url={url} onEvent={onAvatar} />
-      {!connected && (
-        <View style={[StyleSheet.absoluteFill, styles.fill, styles.center]}>
-          <Portrait person={person} size={132} talking />
-          <T kind="title" style={styles.light}>{name}</T>
-          <T style={styles.faint} accessibilityLiveRegion="polite">{status}</T>
-        </View>
-      )}
+      <Avatar ref={avatar} url={url} onEvent={onEvent} />
+      <Cover hidden={connected}>
+        <Portrait person={person} size={132} talking />
+        <T kind="title" style={styles.light}>{name}</T>
+        <T style={styles.faint} accessibilityLiveRegion="polite">Соединяю…</T>
+      </Cover>
       <Pressable
         style={StyleSheet.absoluteFill}
         accessible={speaking}
@@ -266,6 +270,20 @@ function Live({ person, url, canListen, micOn, ask, onClose, onDrop }: Props & {
       </KeyboardAvoidingView>
     </View>
   );
+}
+
+/** Закрывает видео, пока оно не пошло, и плавно растворяется. */
+function Cover({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  const [shown] = useState(() => new Animated.Value(1));
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!hidden) return;
+    const run = Animated.timing(shown, { toValue: 0, duration: 350, useNativeDriver: nativeDriver });
+    run.start(({ finished }) => finished && setGone(true));
+    return () => run.stop();
+  }, [hidden, shown]);
+  if (gone) return null;
+  return <Animated.View style={[StyleSheet.absoluteFill, styles.fill, styles.center, { opacity: shown }]}>{children}</Animated.View>;
 }
 
 /** Отдельно, чтобы раз в секунду перерисовывались только цифры. */

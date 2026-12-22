@@ -60,6 +60,15 @@ window.stop = () => { turn++; loading?.abort(); client?.interruptPersona(); inpu
 // Когда приложение включает микрофон, iPhone может поставить видео на паузу.
 video.addEventListener('pause', () => video.play().catch(() => {}));
 
+// Связь готова примерно на секунду раньше первого кадра. Ждём, пока видео пойдёт ровно, иначе видна пустота и рывок.
+const flowing = () => new Promise((resolve) => {
+  let frames = 0;
+  const next = () => (++frames < 12 ? video.requestVideoFrameCallback(next) : resolve());
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(next);
+  else video.addEventListener('timeupdate', () => { if (++frames > 2) resolve(); });
+  setTimeout(resolve, 6000);
+});
+
 const connect = async (portrait) => {
   const { sessionToken } = await (await post('api/avatar-session', { archive, portrait })).json();
   const next = window.anam.createClient(sessionToken, { disableInputAudio: true });
@@ -72,6 +81,7 @@ const connect = async (portrait) => {
   });
   client = next;
   input = client.createAgentAudioInputStream({ encoding: 'pcm_s16le', sampleRate: 24000, channels: 1 });
+  await flowing();
   tell('ready');
 };
 // Вертикальное видео умеют не все модели аватаров: тогда берём обычное и обрезаем по краям.

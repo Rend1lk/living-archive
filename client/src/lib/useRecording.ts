@@ -12,8 +12,10 @@ const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-/** Запись до maxSeconds. Уход с экрана отменяет её. */
-export function useRecording(maxSeconds: number, onDone: (uri: string) => void) {
+export const setMicMode = (on: boolean) => setAudioModeAsync({ playsInSilentMode: true, allowsRecording: on });
+
+/** Запись до maxSeconds. Уход с экрана отменяет её. ownMode: режим звука переключает тот, кто вызвал. */
+export function useRecording(maxSeconds: number, onDone: (uri: string) => void, ownMode = false) {
   const recorder = useAudioRecorder(OPTIONS);
   const { durationMillis } = useAudioRecorderState(recorder, 500);
   const { stop: stopSound } = useSound();
@@ -31,13 +33,13 @@ export function useRecording(maxSeconds: number, onDone: (uri: string) => void) 
         await recorder.stop();
       } finally {
         // Иначе iPhone продолжит играть звук в разговорный динамик.
-        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+        if (!ownMode) await setMicMode(false);
       }
       if (keep && recorder.uri) onDone(recorder.uri);
     } catch (e) {
       if (keep) notifyError(e);
     }
-  }, [onDone, recorder]);
+  }, [onDone, ownMode, recorder]);
 
   /** false, если микрофон не включился. Причину человек уже увидел. */
   const start = useCallback(async () => {
@@ -47,7 +49,7 @@ export function useRecording(maxSeconds: number, onDone: (uri: string) => void) 
     try {
       const { granted } = await requestRecordingPermissionsAsync();
       if (!granted) throw new Error('Нет доступа к микрофону. Разрешите его в настройках или напишите текстом.');
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+      if (!ownMode) await setMicMode(true);
       await recorder.prepareToRecordAsync();
       if (!wanted.current) return true; // пока спрашивали разрешение, ушли с экрана
       recorder.record();
@@ -59,7 +61,7 @@ export function useRecording(maxSeconds: number, onDone: (uri: string) => void) 
       notifyError(e);
       return false;
     }
-  }, [recorder, stopSound]);
+  }, [ownMode, recorder, stopSound]);
 
   const finishRef = useRef(finish);
   useEffect(() => {
