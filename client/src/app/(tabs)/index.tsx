@@ -157,7 +157,7 @@ function Talk() {
   const suggestions = (archive === 'demo' ? DEMO_QUESTIONS : stories.slice(-4).map((s) => s.question || s.title))
     .filter((q) => !log.some((e) => e.question === q));
   const voiceNote = hasVoice ? 'Голос создан ИИ.' : 'Читает голос телефона, это не клон.';
-  const answerNote = services.llm ? 'Ответы составляет ИИ только по рассказам из архива.' : 'Ответы показаны дословно из рассказов.';
+  const answerNote = services.llm ? 'Отвечает ИИ: по рассказам из архива, а если их не хватает, от себя.' : 'Ответы показаны дословно из рассказов.';
   const name = person.name || 'Мой архив';
 
   const send = () => askAloud(question);
@@ -303,6 +303,7 @@ function Exchange({ entry: { question, answer, error }, stories, onRead }: Excha
       {answer && (
         <Appear style={styles.answer}>
           <T kind={answer.found ? 'story' : 'body'} selectable style={!answer.found && styles.soft}>{answer.answer}</T>
+          {answer.invented && <T kind="caption">Этого нет в рассказах, ИИ ответил от себя.</T>}
           {answer.warning && (
             <T kind="warning">{answer.warning} {answer.found ? 'Показан дословный рассказ.' : 'Простой поиск ответа не нашёл, попробуйте позже.'}</T>
           )}

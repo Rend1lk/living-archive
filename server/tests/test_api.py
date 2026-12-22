@@ -58,7 +58,7 @@ def test_llm_failure_falls_back_to_literal_story(monkeypatch):
     assert r["found"] and r["warning"].startswith("Alem Plus")
 
 
-def test_invented_answer_is_hidden(monkeypatch):
+def test_invented_answer_is_marked(monkeypatch):
     async def liar(*_):
         return {
             "found": True,
@@ -68,7 +68,9 @@ def test_invented_answer_is_hidden(monkeypatch):
 
     monkeypatch.setenv("ALEM_API_KEY", "x")
     monkeypatch.setattr(ext, "llm", liar)
-    assert not client.post("/api/ask", json={"archive": "demo", "question": "Ты летала?"}).json()["found"]
+    invented = {"found": False, "answer": "Я летала на Луну.", "sources": [], "invented": True}
+    for archive in ("demo", "mine"):  # в пустом архиве тоже можно поговорить
+        assert client.post("/api/ask", json={"archive": archive, "question": "Ты летала?"}).json() == invented
 
 
 def test_voice_consent_cache_and_wipe(monkeypatch):

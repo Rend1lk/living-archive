@@ -70,7 +70,7 @@ def answer_literally(question: str, stories: list[dict], person: dict) -> dict:
 def verify(raw: dict, stories: list[dict]) -> dict | None:
     """Модель обязана подтвердить ответ дословными цитатами.
 
-    Выдуманные цитаты отбрасываем, а ответ без единой настоящей не показываем.
+    Выдуманные цитаты отбрасываем. Ответ без единой настоящей не считается воспоминанием.
     """
     answer = str(raw.get("answer") or "").strip()
     if not raw.get("found") or not answer:

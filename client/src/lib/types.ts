@@ -16,5 +16,5 @@ export type ArchiveState = {
 };
 
 export type Source = { id: string; quote: string };
-export type Answer = { found: boolean; answer: string; sources: Source[]; warning?: string };
+export type Answer = { found: boolean; answer: string; sources: Source[]; /** Ответа в рассказах нет, ИИ сказал от себя. */ invented?: boolean; warning?: string };
 export type Turn = { question: string; answer: string };
