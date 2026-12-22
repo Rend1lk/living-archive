@@ -8,7 +8,7 @@ import { notifyError } from './dialogs';
 import { useSound } from './sound';
 
 // Речи хватает моно: файл вдвое меньше.
-const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 96000 };
+const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 96000, isMeteringEnabled: true };
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -27,17 +27,21 @@ export function useRecording(maxSeconds: number, onDone: (uri: string) => void) 
     active.current = false;
     setRecording(false);
     try {
-      await recorder.stop();
-      // Иначе iPhone продолжит играть звук в разговорный динамик.
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+      try {
+        await recorder.stop();
+      } finally {
+        // Иначе iPhone продолжит играть звук в разговорный динамик.
+        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+      }
       if (keep && recorder.uri) onDone(recorder.uri);
     } catch (e) {
       if (keep) notifyError(e);
     }
   }, [onDone, recorder]);
 
+  /** false, если микрофон не включился. Причину человек уже увидел. */
   const start = useCallback(async () => {
-    if (wanted.current) return;
+    if (wanted.current) return true;
     wanted.current = true;
     stopSound();
     try {
@@ -45,13 +49,15 @@ export function useRecording(maxSeconds: number, onDone: (uri: string) => void) 
       if (!granted) throw new Error('Нет доступа к микрофону. Разрешите его в настройках или напишите текстом.');
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
       await recorder.prepareToRecordAsync();
-      if (!wanted.current) return; // пока спрашивали разрешение, ушли с экрана
+      if (!wanted.current) return true; // пока спрашивали разрешение, ушли с экрана
       recorder.record();
       active.current = true;
       setRecording(true);
+      return true;
     } catch (e) {
       wanted.current = false;
       notifyError(e);
+      return false;
     }
   }, [recorder, stopSound]);
 
@@ -66,5 +72,5 @@ export function useRecording(maxSeconds: number, onDone: (uri: string) => void) 
     if (seconds >= maxSeconds) finishRef.current(true);
   }, [maxSeconds, seconds]);
 
-  return { recording, seconds, start, stop: () => finish(true) };
+  return { recording, seconds, start, stop: () => finish(true), cancel: () => finish(false), status: () => recorder.getStatus() };
 }

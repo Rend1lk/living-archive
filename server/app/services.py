@@ -3,6 +3,8 @@
 import json
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import contextmanager
 from urllib.parse import quote
 
 import httpx
@@ -22,6 +24,23 @@ REASONS = {
 }
 
 
+@contextmanager
+def network_errors(service: str):
+    try:
+        yield
+    except httpx.TimeoutException as e:
+        raise HTTPException(502, f"{service} отвечает слишком долго.") from e
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"{service} не отвечает. Проверьте интернет.") from e
+
+
+def check(service: str, res: httpx.Response, reasons: dict[int, str] | None = None) -> None:
+    if res.is_error:
+        log.error("[%s] %s %s", service, res.status_code, res.text[:500])
+        reason = {**REASONS, **(reasons or {})}.get(res.status_code, f"ошибка {res.status_code}")
+        raise HTTPException(502, f"{service}: {reason}.")
+
+
 async def call(
     service: str,
     method: str,
@@ -32,17 +51,11 @@ async def call(
     **kwargs,
 ) -> httpx.Response:
     """allow: коды ошибок, которые считаем успехом. reasons: пояснения к кодам для этого запроса."""
-    try:
+    with network_errors(service):
         async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.request(method, url, **kwargs)
-    except httpx.TimeoutException as e:
-        raise HTTPException(502, f"{service} отвечает слишком долго.") from e
-    except httpx.HTTPError as e:
-        raise HTTPException(502, f"{service} не отвечает. Проверьте интернет.") from e
-    if res.is_error and res.status_code not in allow:
-        log.error("[%s] %s %s", service, res.status_code, res.text[:500])
-        reason = {**REASONS, **(reasons or {})}.get(res.status_code, f"ошибка {res.status_code}")
-        raise HTTPException(502, f"{service}: {reason}.")
+    if res.status_code not in allow:
+        check(service, res, reasons)
     return res
 
 
@@ -200,19 +213,42 @@ async def delete_voice(voice_id: str) -> None:
     )
 
 
-async def tts(text: str, voice_id: str, fmt: str) -> bytes:
-    body = {"text": text, "reference_id": voice_id, "format": fmt, "latency": "balanced"}
-    if fmt == "pcm":
-        body["sample_rate"] = 24000
-    res = await call(
-        "Fish Audio",
-        "POST",
-        "https://api.fish.audio/v1/tts",
-        timeout=90,
-        headers=_fish() | {"model": env("FISH_MODEL", "s3-pro-free")},
-        json=body,
-    )
+def _speech(text: str, voice_id: str, **options) -> dict:
+    return {
+        "url": "https://api.fish.audio/v1/tts",
+        "headers": _fish() | {"model": env("FISH_MODEL", "s3-pro-free")},
+        "json": {"text": text, "reference_id": voice_id, "latency": "balanced", **options},
+    }
+
+
+async def tts(text: str, voice_id: str) -> bytes:
+    res = await call("Fish Audio", "POST", timeout=90, **_speech(text, voice_id, format="mp3"))
     return res.content
+
+
+async def tts_stream(text: str, voice_id: str) -> AsyncIterator[bytes]:
+    """Несжатый звук по мере готовности. Отказ сервиса виден сразу, до первого куска."""
+    client = httpx.AsyncClient(timeout=90)
+    try:
+        with network_errors("Fish Audio"):
+            request = client.build_request("POST", **_speech(text, voice_id, format="pcm", sample_rate=24000))
+            res = await client.send(request, stream=True)
+            if res.is_error:
+                await res.aread()
+        check("Fish Audio", res)
+    except BaseException:
+        await client.aclose()
+        raise
+
+    async def chunks() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in res.aiter_bytes():
+                yield chunk
+        finally:
+            await res.aclose()
+            await client.aclose()
+
+    return chunks()
 
 
 def _anam() -> dict[str, str]:
@@ -252,15 +288,18 @@ async def delete_avatar(avatar_id: str) -> None:
     )
 
 
-async def avatar_token(avatar_id: str, model: str = "") -> str:
+async def avatar_token(avatar_id: str, model: str = "", portrait: bool = False) -> str:
     persona = {"avatarId": avatar_id, "enableAudioPassthrough": True}
     if model:
         persona["avatarModel"] = model
+    body: dict = {"personaConfig": persona}
+    if portrait:  # на весь экран телефона; так умеют модели Cara 4, Cara 3 отвечает ошибкой
+        body["sessionOptions"] = {"videoWidth": 768, "videoHeight": 1152}
     res = await call(
         "Anam",
         "POST",
         "https://api.anam.ai/v1/auth/session-token",
         headers=_anam(),
-        json={"personaConfig": persona},
+        json=body,
     )
     return res.json()["sessionToken"]

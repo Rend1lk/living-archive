@@ -9,7 +9,7 @@ React Native и TypeScript, Expo SDK 58, Expo Router.
 
 Откройте Expo Go на телефоне и отсканируйте QR-код. Телефон и компьютер должны быть в одной сети Wi-Fi, иначе запускайте `npx expo start --tunnel`.
 
-Веб-версия для разработки: `npm run web` (в ней нет видеоаватара).
+Веб-версия для разработки: `npm run web` (в ней нет видеозвонка).
 
 - `src/app/`: экраны
 - `src/components/`: общие элементы

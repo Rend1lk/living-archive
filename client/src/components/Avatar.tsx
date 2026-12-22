@@ -5,6 +5,8 @@ import { WebView } from 'react-native-webview';
 export type AvatarHandle = { speak: (text: string) => void; stop: () => void };
 export type AvatarEvent = { type: 'ready' | 'talking' | 'silent' | 'closed' | 'failed' | 'error'; message?: string };
 
+export const avatarSupported = true;
+
 /** Аватар Anam работает через WebRTC, поэтому живёт на странице сервера внутри WebView. */
 export function Avatar({ url, ref, onEvent }: { url: string; ref: Ref<AvatarHandle>; onEvent: (e: AvatarEvent) => void }) {
   const web = useRef<WebView<object>>(null);

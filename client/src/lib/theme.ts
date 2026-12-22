@@ -15,7 +15,7 @@ export const colors = {
   brandSoft: '#dbe8e3',
   onBrand: '#ffffff',
   onBrandSoft: '#b4cbc4',
-  live: '#cc3526', // только запись живого голоса
+  live: '#cc3526', // запись живого голоса и «Завершить» в звонке
   liveSoft: '#fae3df',
   mark: '#f7e6a6', // цитата, на которой построен ответ
   danger: '#a92318',

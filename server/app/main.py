@@ -12,11 +12,10 @@ from fastapi import (
     File,
     Form,
     HTTPException,
-    Response,
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
@@ -208,14 +207,16 @@ async def tts(body: TtsIn) -> dict:
     digest = hashlib.sha256(f"{voice}\n{env('FISH_MODEL')}\n{body.text}".encode()).hexdigest()[:32]
     file = MEDIA / f"tts-{digest}.mp3"
     if not file.exists():
-        file.write_bytes(await ext.tts(body.text, voice, "mp3"))
+        file.write_bytes(await ext.tts(body.text, voice))
     return {"file": file.name}
 
 
 @api.post("/tts/pcm")
-async def tts_pcm(body: TtsIn) -> Response:
+async def tts_pcm(body: TtsIn) -> StreamingResponse:
     """Несжатый звук для видеоаватара."""
-    return Response(await ext.tts(body.text, _voice_or_503(body.archive), "pcm"), media_type="audio/pcm")
+    # Заголовок запрещает nginx копить ответ: первые слова должны прозвучать сразу.
+    chunks = await ext.tts_stream(body.text, _voice_or_503(body.archive))
+    return StreamingResponse(chunks, media_type="audio/pcm", headers={"X-Accel-Buffering": "no"})
 
 
 @api.post("/avatar")
@@ -243,6 +244,7 @@ async def create_avatar(body: ConsentIn) -> dict:
 
 class AvatarSessionIn(BaseModel):
     archive: Archive
+    portrait: bool = False
 
 
 @api.post("/avatar-session")
@@ -252,7 +254,7 @@ async def avatar_session(body: AvatarSessionIn) -> dict:
         raise HTTPException(503, "Видеоаватар для этого архива не настроен.")
     # Модель из .env подобрана под аватар «Примера», свой аватар Anam запускает на подходящей ему.
     model = env("ANAM_AVATAR_MODEL") if body.archive == "demo" else ""
-    return {"sessionToken": await ext.avatar_token(avatar_id, model)}
+    return {"sessionToken": await ext.avatar_token(avatar_id, model, body.portrait)}
 
 
 @api.delete("/archive")

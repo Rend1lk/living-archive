@@ -1,17 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, StyleSheet, TextInput,
-  useWindowDimensions, View,
+  Keyboard, KeyboardAvoidingView, ScrollView, type ScrollViewInstance, StyleSheet, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 // Этот SafeAreaView, в отличие от обычного, знает высоту системной панели вкладок.
 import { SafeAreaView as TabBarInset } from 'react-native-screens/experimental';
 
 import { ArchiveSwitch } from '../../components/ArchiveSwitch';
-import { Avatar, type AvatarEvent, type AvatarHandle } from '../../components/Avatar';
+import { avatarSupported } from '../../components/Avatar';
+import { Call } from '../../components/Call';
 import { Appear, Press, Skeleton } from '../../components/motion';
 import { Portrait } from '../../components/Portrait';
 import { storyMeta, StorySheet } from '../../components/StorySheet';
@@ -24,6 +25,7 @@ import { useAsk, useTranscribe } from '../../lib/queries';
 import { useSound } from '../../lib/sound';
 import { colors, fonts, radius, shadow, space } from '../../lib/theme';
 import type { Answer, Source, Story } from '../../lib/types';
+import { useKeyboardOpen } from '../../lib/useKeyboardOpen';
 import { clock, useRecording } from '../../lib/useRecording';
 
 const DEMO_QUESTIONS = [
@@ -34,20 +36,6 @@ const DEMO_QUESTIONS = [
 export default function TalkScreen() {
   const { archive } = useArchive();
   return <Talk key={archive} />;
-}
-
-/** С клавиатурой места мало: портрет уступает его разговору. */
-function useKeyboardOpen() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const ios = Platform.OS === 'ios';
-    const subs = [
-      Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setOpen(true)),
-      Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setOpen(false)),
-    ];
-    return () => subs.forEach((s) => s.remove());
-  }, []);
-  return open;
 }
 
 type Entry = { id: number; question: string; answer?: Answer; error?: string };
@@ -65,14 +53,12 @@ function Talk() {
   const { height } = useWindowDimensions();
   const isFocused = useIsFocused();
   const keyboard = useKeyboardOpen();
-  const [avatarOn, setAvatarOn] = useState(false);
-  const [avatarReady, setAvatarReady] = useState(false);
-  const [avatarTalking, setAvatarTalking] = useState(false);
-  const avatar = useRef<AvatarHandle>(null);
+  const [call, setCall] = useState<{ micOn: boolean } | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const lastTop = useRef(0);
   const asking = useRef(false);
-  const focused = useRef(true);
+  // Ответ звучит здесь, только если экран открыт и не идёт звонок: там говорит аватар.
+  const aloud = useRef(true);
 
   // Новый вопрос и ответ на него показываем с начала. Ждём, пока текст разместится на экране.
   const answered = log.at(-1)?.answer;
@@ -82,39 +68,20 @@ function Talk() {
     return () => clearTimeout(timer);
   }, [log.length, answered]);
 
-  const closeAvatar = useCallback(() => {
-    setAvatarOn(false);
-    setAvatarReady(false);
-    setAvatarTalking(false);
-  }, []);
-
-  // Минуты аватара ограничены: уходим с экрана и сразу его выключаем.
   useFocusEffect(useCallback(() => {
-    focused.current = true;
+    aloud.current = true;
     return () => {
-      focused.current = false;
+      aloud.current = false;
       stop();
-      closeAvatar();
+      setCall(null);
     };
-  }, [closeAvatar, stop]));
+  }, [stop]));
 
-  const silence = () => {
-    stop();
-    if (avatarReady) avatar.current?.stop();
-  };
-
-  const say = (text: string) => {
-    if (!focused.current) return;
-    if (avatarReady) avatar.current?.speak(text);
-    else speak(text);
-  };
-
-  const ask = async (raw: string) => {
-    const q = raw.trim();
-    if (!q || asking.current) return;
+  /** Вопрос и ответ попадают в разговор, откуда бы ни спросили: с экрана или из звонка. */
+  const ask = async (q: string): Promise<{ answer?: Answer; error?: string }> => {
+    if (asking.current) return { error: 'Ещё ищу ответ на прошлый вопрос.' };
     asking.current = true;
-    silence();
-    setQuestion('');
+    stop();
     const id = Date.now();
     const history = log.flatMap((e) => (e.answer ? [{ question: e.question, answer: e.answer.answer }] : [])).slice(-4);
     const update = (patch: Partial<Entry>) => setLog((l) => l.map((e) => (e.id === id ? { ...e, ...patch } : e)));
@@ -122,33 +89,46 @@ function Talk() {
     try {
       const answer = await askArchive({ archive, question: q, history });
       update({ answer });
-      say(answer.answer);
+      return { answer };
     } catch (e) {
-      update({ error: e instanceof Error ? e.message : 'Что-то пошло не так.' });
+      const message = e instanceof Error ? e.message : 'Что-то пошло не так.';
+      update({ error: message });
+      return { error: message };
     } finally {
       asking.current = false;
     }
   };
 
+  const askAloud = async (raw: string) => {
+    const q = raw.trim();
+    if (!q || asking.current) return;
+    setQuestion('');
+    const { answer } = await ask(q);
+    if (answer && aloud.current) speak(answer.answer);
+  };
+
   const mic = useRecording(60, async (uri) => {
     try {
       const text = await transcribe(uri);
-      if (text) ask(text);
+      if (text) askAloud(text);
       else notify('Не удалось разобрать речь. Попробуйте ещё раз.');
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Не удалось разобрать речь.');
     }
   });
 
-  const onAvatar = (e: AvatarEvent) => {
-    if (e.type === 'ready') {
-      stop();
-      setAvatarReady(true);
-    }
-    if (e.type === 'talking') setAvatarTalking(true);
-    if (e.type === 'silent') setAvatarTalking(false);
-    if (e.type === 'closed' || e.type === 'failed') closeAvatar();
-    if ((e.type === 'failed' || e.type === 'error') && e.message) notify(e.message);
+  const startCall = async () => {
+    Keyboard.dismiss();
+    aloud.current = false;
+    stop();
+    mic.cancel();
+    // Разрешение спрашиваем заранее: системное окно сворачивает приложение, а это завершает звонок.
+    const { granted } = await requestRecordingPermissionsAsync().catch(() => ({ granted: false }));
+    setCall({ micOn: granted });
+  };
+  const endCall = () => {
+    aloud.current = true;
+    setCall(null);
   };
 
   if (!state) {
@@ -172,7 +152,7 @@ function Talk() {
   }
 
   const { person, stories, services, hasVoice, hasAvatar } = state;
-  const talking = playing === 'speech' || avatarTalking;
+  const talking = playing === 'speech';
   const compact = !!log.length || keyboard;
   const suggestions = (archive === 'demo' ? DEMO_QUESTIONS : stories.slice(-4).map((s) => s.question || s.title))
     .filter((q) => !log.some((e) => e.question === q));
@@ -180,7 +160,7 @@ function Talk() {
   const answerNote = services.llm ? 'Ответы составляет ИИ только по рассказам из архива.' : 'Ответы показаны дословно из рассказов.';
   const name = person.name || 'Мой архив';
 
-  const send = () => ask(question);
+  const send = () => askAloud(question);
   const toggleMic = () => {
     haptics.record();
     if (mic.recording) mic.stop();
@@ -194,15 +174,10 @@ function Talk() {
 
   const actions = (
     <>
-      {services.avatar && hasAvatar && hasVoice && Platform.OS !== 'web' && (
-        <IconButton
-          kind="onBrand"
-          icon={avatarOn ? 'videocam-off-outline' : 'videocam-outline'}
-          label={!avatarOn ? 'Включить видеоаватар' : avatarReady ? 'Выключить аватар' : 'Отменить подключение аватара'}
-          onPress={() => (avatarOn ? closeAvatar() : setAvatarOn(true))}
-        />
+      {services.avatar && hasAvatar && hasVoice && avatarSupported && (
+        <IconButton kind="onBrand" icon="videocam-outline" label="Позвонить по видео" onPress={startCall} />
       )}
-      {talking && <IconButton kind="onBrand" icon="volume-mute-outline" label="Остановить голос" onPress={silence} />}
+      {talking && <IconButton kind="onBrand" icon="volume-mute-outline" label="Остановить голос" onPress={stop} />}
     </>
   );
 
@@ -211,7 +186,7 @@ function Talk() {
       {isFocused && <StatusBar style="light" />}
       <View style={[styles.stage, { paddingTop: top + space.s }]}>
         <View style={styles.bar}>
-          {compact && !avatarOn && <Portrait person={person} size={44} talking={talking} />}
+          {compact && <Portrait person={person} size={44} talking={talking} />}
           {compact ? (
             <View style={styles.grow}>
               <T kind="label" numberOfLines={1} style={styles.onBrand}>{name}</T>
@@ -224,20 +199,9 @@ function Talk() {
           {actions}
           {compact && <ArchiveSwitch onBrand iconOnly />}
         </View>
-        {avatarOn && (
-          <View style={[styles.video, { maxHeight: height * (keyboard ? 0.22 : 0.36) }]}>
-            <Avatar ref={avatar} url={api.avatarPage(archive)} onEvent={onAvatar} />
-            {!avatarReady && (
-              <View style={styles.connecting}>
-                <ActivityIndicator color={colors.onBrand} />
-                <T kind="muted" style={styles.onBrandSoft}>Подключаю видеоаватар…</T>
-              </View>
-            )}
-          </View>
-        )}
         {!compact && (
           <Appear style={styles.hero}>
-            {!avatarOn && <Portrait person={person} size={height < 720 ? 84 : 116} talking={talking} />}
+            <Portrait person={person} size={height < 720 ? 84 : 116} talking={talking} />
             <View style={styles.names}>
               <T kind="title" style={[styles.onBrand, styles.centered]}>{name}</T>
               {!!person.years && <T kind="muted" style={[styles.onBrandSoft, styles.centered]}>{person.years}</T>}
@@ -279,7 +243,7 @@ function Talk() {
               <Appear index={1} style={styles.suggestions}>
                 <T kind="label" style={styles.soft}>{log.length ? 'Можно спросить ещё' : 'С чего начать разговор'}</T>
                 <Card>
-                  {suggestions.map((q, i) => <Row key={i} first={!i} title={q} end="arrow-up-outline" onPress={() => ask(q)} />)}
+                  {suggestions.map((q, i) => <Row key={i} first={!i} title={q} end="arrow-up-outline" onPress={() => askAloud(q)} />)}
                 </Card>
               </Appear>
             )}
@@ -314,6 +278,9 @@ function Talk() {
           </View>
         </TabBarInset>
       </SafeAreaView>
+      {call && (
+        <Call person={person} url={api.avatarPage(archive)} canListen={services.stt} micOn={call.micOn} ask={ask} onClose={endCall} />
+      )}
       <StorySheet story={reading?.story ?? null} quote={reading?.quote} open={sheetOpen} onClose={() => setSheetOpen(false)} />
     </KeyboardAvoidingView>
   );
@@ -384,8 +351,6 @@ const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: 16, paddingBottom: space.m },
   names: { gap: space.xs },
   link: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.l, borderRadius: radius.full, backgroundColor: colors.brandRaised },
-  video: { width: '100%', maxWidth: 480, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: radius.m, overflow: 'hidden', backgroundColor: colors.brandRaised },
-  connecting: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: space.m, backgroundColor: colors.brandRaised, pointerEvents: 'none' },
   log: { padding: space.l, paddingTop: 24, gap: space.xl, width: '100%', maxWidth: 680, alignSelf: 'center' },
   suggestions: { gap: space.m },
   exchange: { gap: space.l },

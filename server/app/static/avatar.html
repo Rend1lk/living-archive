@@ -14,34 +14,68 @@
 // Живёт внутри WebView: приложение вызывает speak() и stop(), страница отвечает сообщениями.
 const params = new URLSearchParams(location.hash.slice(1));
 const tell = (type, message) => window.ReactNativeWebView?.postMessage(JSON.stringify({ type, message }));
-const post = async (path, body) => {
-  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const archive = params.get('archive');
+const post = async (path, body, signal) => {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Сервер не ответил.');
   return res;
 };
-let client, input, turn = 0;
+const video = document.getElementById('avatar');
+const CHUNK = 9600; // 0,2 секунды звука: 24 кГц по 2 байта
+let client, input, loading, turn = 0;
+
+// Звук отдаём аватару по мере прихода: он начинает говорить, не дожидаясь конца фразы.
 window.speak = async (text) => {
   const id = ++turn;
+  loading?.abort();
+  loading = new AbortController();
   try {
-    const pcm = new Uint8Array(await (await post('api/tts/pcm', { archive: params.get('archive'), text })).arrayBuffer());
-    if (id !== turn) return;
-    for (let i = 0; i < pcm.length; i += 9600) input.sendAudioChunk(pcm.slice(i, i + 9600));
+    const reader = (await post('api/tts/pcm', { archive, text }, loading.signal)).body.getReader();
+    let rest = new Uint8Array(0), sent = 0, started = 0;
+    const send = (bytes) => {
+      input.sendAudioChunk(bytes);
+      if (!sent) { started = Date.now(); tell('talking'); }
+      sent += bytes.length;
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (id !== turn) return;
+      if (done) break;
+      const data = new Uint8Array(rest.length + value.length);
+      data.set(rest);
+      data.set(value, rest.length);
+      let i = 0;
+      for (; i + CHUNK <= data.length; i += CHUNK) send(data.slice(i, i + CHUNK));
+      rest = data.slice(i);
+    }
+    if (rest.length > 1) send(rest.slice(0, rest.length - rest.length % 2));
+    if (!sent) throw new Error('Голос не пришёл. Попробуйте ещё раз.');
     input.endSequence();
-    tell('talking');
-    setTimeout(() => { if (id === turn) tell('silent'); }, pcm.length / 48 + 1000);
+    // Anam не сообщает, что аватар договорил, поэтому считаем по длине звука.
+    setTimeout(() => { if (id === turn) tell('silent'); }, started + sent / 48 + 1000 - Date.now());
   } catch (e) { if (id === turn) tell('error', e.message); }
 };
-window.stop = () => { turn++; client?.interruptPersona(); input?.endSequence(); tell('silent'); };
-(async () => {
-  try {
-    const { sessionToken } = await (await post('api/avatar-session', { archive: params.get('archive') })).json();
-    client = window.anam.createClient(sessionToken, { disableInputAudio: true });
-    client.addListener('CONNECTION_CLOSED', () => tell('closed'));
-    await client.streamToVideoElement('avatar');
-    input = client.createAgentAudioInputStream({ encoding: 'pcm_s16le', sampleRate: 24000, channels: 1 });
-    tell('ready');
-  } catch (e) { tell('failed', e.message); }
-})();
+window.stop = () => { turn++; loading?.abort(); client?.interruptPersona(); input?.endSequence(); tell('silent'); };
+
+// Когда приложение включает микрофон, iPhone может поставить видео на паузу.
+video.addEventListener('pause', () => video.play().catch(() => {}));
+
+const connect = async (portrait) => {
+  const { sessionToken } = await (await post('api/avatar-session', { archive, portrait })).json();
+  const next = window.anam.createClient(sessionToken, { disableInputAudio: true });
+  await new Promise((resolve, reject) => {
+    next.addListener('CONNECTION_CLOSED', () => {
+      if (client === next) tell('closed');
+      else reject(new Error('Видеоаватар не подключился.'));
+    });
+    next.streamToVideoElement('avatar').then(resolve, reject);
+  });
+  client = next;
+  input = client.createAgentAudioInputStream({ encoding: 'pcm_s16le', sampleRate: 24000, channels: 1 });
+  tell('ready');
+};
+// Вертикальное видео умеют не все модели аватаров: тогда берём обычное и обрезаем по краям.
+connect(true).catch(() => connect(false)).catch((e) => tell('failed', e.message));
 </script>
 </body>
 </html>

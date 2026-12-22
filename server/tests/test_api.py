@@ -115,7 +115,7 @@ def test_avatar_from_portrait(monkeypatch):
     async def delete(avatar_id):
         calls.append(f"delete {avatar_id}")
 
-    async def token(avatar_id, model):
+    async def token(avatar_id, model, portrait):
         return f"{avatar_id} {model}"
 
     async def refuse(_):
@@ -180,6 +180,54 @@ def test_anam_requests(monkeypatch):
     assert str(seen[1].url).endswith("/v1/avatars/face?hard=true")
     with pytest.raises(HTTPException, match="лицо чётко видно"):
         asyncio.run(ext.create_avatar("p.jpg", b"bad"))
+
+
+def test_avatar_session_asks_for_portrait_video(monkeypatch):
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"sessionToken": "t"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ext.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setenv("ANAM_API_KEY", "key")
+    monkeypatch.setenv("ANAM_AVATAR_ID", "face")
+    monkeypatch.setenv("ANAM_AVATAR_MODEL", "")
+    monkeypatch.setenv("FISH_API_KEY", "key")
+    for portrait in (True, False):
+        r = client.post("/api/avatar-session", json={"archive": "demo", "portrait": portrait})
+        assert r.json() == {"sessionToken": "t"}
+    assert seen[0]["sessionOptions"] == {"videoWidth": 768, "videoHeight": 1152}
+    assert "sessionOptions" not in seen[1]
+
+
+def test_avatar_voice_is_streamed(monkeypatch):
+    status = 200
+
+    async def sound():
+        yield b"ab"
+        yield b"cd"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["format"] == "pcm" and body["sample_rate"] == 24000
+        return httpx.Response(status, content=sound())
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ext.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setenv("FISH_API_KEY", "key")
+    monkeypatch.setenv("FISH_DEMO_VOICE_ID", "voice")
+
+    async def chunks():
+        return [c async for c in await ext.tts_stream("Привет", "voice")]
+
+    assert asyncio.run(chunks()) == [b"ab", b"cd"]
+    r = client.post("/api/tts/pcm", json={"archive": "demo", "text": "Привет"})
+    assert r.content == b"abcd" and r.headers["x-accel-buffering"] == "no"
+    status = 402  # отказ должен прийти ошибкой, а не обрывом звука
+    r = client.post("/api/tts/pcm", json={"archive": "demo", "text": "Привет"})
+    assert r.status_code == 502 and "баланс" in r.json()["detail"]
 
 
 def test_slow_llm_does_not_hold_the_conversation(monkeypatch):
