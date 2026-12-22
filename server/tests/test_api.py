@@ -37,6 +37,13 @@ def test_story_lifecycle():
     assert list(MEDIA.iterdir()) == []
 
 
+@pytest.mark.parametrize("head, ext", [(b"OggS", "ogg"), (b"fLaC", "flac"), (b"ID3", "mp3")])
+def test_uploaded_audio_formats(head, ext):
+    story = add(audio=("voice", head + b"0" * 50)).json()
+    assert story["audio"].endswith(f".{ext}")
+    assert client.get(f"/media/{story['audio']}").headers["content-type"].startswith("audio/")
+
+
 def test_bad_files_leave_nothing_behind():
     assert add(photo=("p", JPG), audio=("a", b"not audio")).status_code == 400
     assert add(photo=("p.jpg", M4A)).status_code == 400

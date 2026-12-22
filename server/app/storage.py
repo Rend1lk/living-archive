@@ -80,6 +80,10 @@ def sniff(data: bytes) -> tuple[str, str] | None:
         return "audio", "wav"
     if data[4:8] == b"ftyp" and data[8:12] not in (b"heic", b"heix", b"mif1", b"msf1", b"avif"):
         return "audio", "m4a"
+    if data[:4] == b"OggS":  # голосовые из WhatsApp и Telegram
+        return "audio", "ogg"
+    if data[:4] == b"fLaC":
+        return "audio", "flac"
     if data[:4] == b"\x1a\x45\xdf\xa3":
         return "audio", "webm"
     if data[:3] == b"ID3" or (data[:1] == b"\xff" and len(data) > 1 and data[1] & 0xE0 == 0xE0):
@@ -89,7 +93,7 @@ def sniff(data: bytes) -> tuple[str, str] | None:
 
 async def read_upload(file: UploadFile, kind: str) -> tuple[bytes, str]:
     if (file.size or 0) > MAX_FILE:
-        raise HTTPException(413, "Файл больше 25 МБ. Запишите рассказ частями.")
+        raise HTTPException(413, "Файл больше 25 МБ. Разделите запись на части.")
     data = await file.read()
     found = sniff(data)
     if not found or found[0] != kind:
@@ -97,7 +101,7 @@ async def read_upload(file: UploadFile, kind: str) -> tuple[bytes, str]:
             400,
             "Фото нужно в формате JPG, PNG или WebP."
             if kind == "image"
-            else "Неподдерживаемый формат записи.",
+            else "Этот аудиоформат не подходит. Нужен MP3, M4A, WAV, OGG, FLAC или WebM.",
         )
     return data, found[1]
 

@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
@@ -80,7 +80,7 @@ export default function PersonScreen() {
   const voiceStatus = mine?.hasVoice ? 'Клон создан. После новых записей его можно пересоздать.'
     : !services?.voice ? 'Чтобы создать клон, впишите FISH_API_KEY в файл server/.env и перезапустите сервер.'
     : clips ? `Записей голоса: ${clips}. Чем больше чистой речи, тем точнее клон.`
-    : 'Сначала запишите голосом хотя бы один рассказ.';
+    : 'Запишите голосом хотя бы один рассказ или загрузите готовую запись.';
 
   const person = mine?.person;
   const avatarStatus = !services?.avatar ? 'Чтобы портрет заговорил, впишите ANAM_API_KEY и FISH_API_KEY в файл server/.env и перезапустите сервер.'
@@ -114,7 +114,8 @@ export default function PersonScreen() {
         <T kind="heading">Голос</T>
         <Card style={styles.padded}>
           <T>{voiceStatus}</T>
-          <Button title={mine.hasVoice ? 'Пересоздать клон' : 'Создать клон голоса'} onPress={() => setSheet('voice')} disabled={!services?.voice || !clips} />
+          {!!clips && <Button title={mine.hasVoice ? 'Пересоздать клон' : 'Создать клон голоса'} onPress={() => setSheet('voice')} disabled={!services?.voice} />}
+          <Button kind={clips ? 'quiet' : 'primary'} title={clips ? 'Добавить ещё запись' : 'Записать или загрузить'} onPress={() => router.navigate('/record')} />
         </Card>
       </View>
 

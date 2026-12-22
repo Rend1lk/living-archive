@@ -125,7 +125,7 @@ async def add_story(
     story = {
         "id": str(uuid4()),
         "question": question,
-        "title": title or question or "Без названия",
+        "title": title or question or " ".join(text.split()[:6])[:120],
         "year": year,
         "place": place,
         "text": text,
@@ -176,7 +176,7 @@ async def clone_voice(body: ConsentIn) -> dict:
         raise HTTPException(400, "Без согласия владельца голоса клон не создаётся.")
     names = [s["audio"] for s in mine["stories"] if s["audio"]][-10:]
     if not names:
-        raise HTTPException(400, "Сначала запишите голосом хотя бы один рассказ.")
+        raise HTTPException(400, "Сначала запишите голосом или загрузите хотя бы один рассказ.")
     old = mine["person"]["voiceId"]
     voice_id = await ext.create_voice([(n, storage.media_path(n).read_bytes()) for n in names])
     mine["person"].update(voiceId=voice_id, consentAt=datetime.now(UTC).isoformat())
@@ -276,7 +276,7 @@ def media(name: str) -> FileResponse:
     file = storage.media_path(name)
     if not file.is_file():
         raise HTTPException(404, "Не найдено.")
-    types = {".m4a": "audio/mp4", ".webm": "audio/webm", ".webp": "image/webp"}
+    types = {".m4a": "audio/mp4", ".webm": "audio/webm", ".ogg": "audio/ogg", ".flac": "audio/flac", ".webp": "image/webp"}
     return FileResponse(
         file, media_type=types.get(file.suffix), headers={"x-content-type-options": "nosniff"}
     )

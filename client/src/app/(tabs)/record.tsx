@@ -9,7 +9,8 @@ import { Sheet } from '../../components/Sheet';
 import { Button, Card, Field, IconButton, PhotoField, Row, T } from '../../components/ui';
 import { Wave } from '../../components/Wave';
 import { useArchive } from '../../lib/archive';
-import { confirmDelete, toast } from '../../lib/dialogs';
+import { pickAudio } from '../../lib/audioFile';
+import { confirmDelete, notifyError, toast } from '../../lib/dialogs';
 import { haptics } from '../../lib/haptics';
 import { useAddStory, useFollowup, useTranscribe } from '../../lib/queries';
 import { colors, fonts, radius, space } from '../../lib/theme';
@@ -29,6 +30,7 @@ const QUESTIONS = [
   ['Слова', 'Какую поговорку или песню вы хотите передать дальше?'],
   ['Будущее', 'Что вы скажете правнукам, которых ещё не встретили?'],
 ];
+const MAX_TEXT = 20000;
 const EMPTY = { text: '', title: '', year: '', place: '' };
 
 export default function RecordScreen() {
@@ -41,6 +43,7 @@ export default function RecordScreen() {
   const [form, setForm] = useState(EMPTY);
   const [photo, setPhoto] = useState<string | null>(null);
   const [audio, setAudio] = useState<string | null>(null);
+  const [fromFile, setFromFile] = useState(false); // начали с готовой записи: она не ответ на вопрос с экрана
   const [status, setStatus] = useState('');
   const [writing, setWriting] = useState(false);
   const [details, setDetails] = useState(false); // поля открывает кнопка «Описать подробнее»
@@ -49,9 +52,10 @@ export default function RecordScreen() {
 
   const [topic, planned] = QUESTIONS[index % QUESTIONS.length];
   const question = followup ?? planned;
+  const asked = fromFile ? '' : question;
   const set = (key: keyof typeof EMPTY) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
-  const mic = useRecording(480, async (uri) => {
+  const addAudio = async (uri: string) => {
     const id = draft.current;
     setAudio(uri);
     // Без текста рассказ не сохранить, поэтому, если его нет, поля открываем сами.
@@ -67,20 +71,23 @@ export default function RecordScreen() {
         setDetails(true);
         return setStatus('Не удалось разобрать речь. Напишите ниже, о чём запись.');
       }
-      setForm((f) => ({ ...f, text: [f.text, text].filter(Boolean).join('\n') }));
-      setStatus('Текст готов. Имена и даты лучше проверить.');
+      const full = [form.text, text].filter(Boolean).join('\n');
+      setForm((f) => ({ ...f, text: [f.text, text].filter(Boolean).join('\n').slice(0, MAX_TEXT) }));
+      setStatus(full.length > MAX_TEXT ? 'Текст длинный, поместилось только начало. Запись сохранится целиком.' : 'Текст готов. Имена и даты лучше проверить.');
     } catch (e) {
       if (id !== draft.current) return;
       setDetails(true);
       setStatus(`${e instanceof Error ? e.message : ''} Напишите текст вручную.`.trim());
     }
-  });
+  };
+  const mic = useRecording(480, addAudio);
 
   const clear = () => {
     draft.current++;
     setForm(EMPTY);
     setPhoto(null);
     setAudio(null);
+    setFromFile(false);
     setStatus('');
     setWriting(false);
     setDetails(false);
@@ -92,14 +99,14 @@ export default function RecordScreen() {
   };
 
   const save = async () => {
-    await addStory({ fields: { ...form, question }, photo, audio });
+    await addStory({ fields: { ...form, question: asked }, photo, audio });
     clear();
     const id = draft.current;
-    next();
+    if (asked) next();
     choose('mine');
     toast('Рассказ сохранён в «Мой архив»');
     // Уточнение приятно, но не обязательно: ошибку не показываем.
-    askFollowup({ question, answer: form.text }).then((q) => q && id === draft.current && setFollowup(q)).catch(() => {});
+    askFollowup({ question: asked, answer: form.text }).then((q) => q && id === draft.current && setFollowup(q)).catch(() => {});
   };
 
   const discard = async () => {
@@ -115,13 +122,24 @@ export default function RecordScreen() {
 
   // Сначала только вопрос и запись. Поля появляются, когда уже есть что заполнять.
   const editing = writing || !!audio || !!form.text;
+
+  const upload = async () => {
+    try {
+      const uri = await pickAudio();
+      if (!uri) return;
+      if (!editing) setFromFile(true);
+      await addAudio(uri);
+    } catch (e) {
+      notifyError(e);
+    }
+  };
   const heading = followup ? 'Уточнение к прошлому рассказу' : topic;
 
   return (
     <Screen
       title={editing ? 'Новый рассказ' : 'Записать'}
       action={editing && !mic.recording ? <IconButton icon="close" label="Удалить черновик" onPress={discard} /> : undefined}>
-      <View style={[styles.stage, editing && styles.stageSmall]}>
+      {!fromFile && <View style={[styles.stage, editing && styles.stageSmall]}>
         <View style={styles.topic}>
           <T kind="label" style={styles.onBrandSoft}>{heading}</T>
           {!editing && !followup && <T kind="caption" style={styles.onBrandSoft}>{index % QUESTIONS.length + 1} из {QUESTIONS.length}</T>}
@@ -142,7 +160,7 @@ export default function RecordScreen() {
             <T kind="label" style={[styles.onBrand, styles.time]}>{mic.recording ? clock(mic.seconds) : 'Нажмите и рассказывайте'}</T>
           </View>
         )}
-      </View>
+      </View>}
 
       {!editing && (
         <>
@@ -152,7 +170,8 @@ export default function RecordScreen() {
           </View>
           {!mic.recording && (
             <Card>
-              <Row first icon="create-outline" title="Написать текстом" end="chevron-forward" onPress={() => setWriting(true)} />
+              <Row first icon="folder-open-outline" title="Загрузить аудиофайл" value="Готовая запись или голосовое сообщение" end="chevron-forward" onPress={upload} />
+              <Row icon="create-outline" title="Написать текстом" end="chevron-forward" onPress={() => setWriting(true)} />
               <Row icon="book-outline" title="К моим рассказам" end="chevron-forward" onPress={() => {
                 choose('mine');
                 router.navigate('/stories');
@@ -172,15 +191,17 @@ export default function RecordScreen() {
               onPress={toggleMic}
             />
             <View style={styles.grow}>
-              <T kind="label">{mic.recording ? 'Идёт запись' : audio ? 'Голос записан' : 'Можно и голосом'}</T>
+              <T kind="label">{mic.recording ? 'Идёт запись' : audio ? 'Голос добавлен' : 'Можно и голосом'}</T>
               <T kind="caption" accessibilityLiveRegion="polite" style={mic.recording && styles.time}>
                 {mic.recording ? clock(mic.seconds) : status || (audio ? 'Нажмите, чтобы записать заново' : 'Нажмите, чтобы записать')}
               </T>
             </View>
-            {mic.recording && <Wave active color={colors.live} height={28} bars={9} />}
+            {mic.recording
+              ? <Wave active color={colors.live} height={28} bars={9} />
+              : <IconButton icon="folder-open-outline" label={audio ? 'Загрузить другой аудиофайл' : 'Загрузить аудиофайл'} onPress={upload} />}
           </Card>
           {(writing || details) && (
-            <Field label="Рассказ" value={form.text} onChangeText={set('text')} multiline maxLength={20000} style={styles.text} placeholder="Расскажите своими словами" />
+            <Field label="Рассказ" value={form.text} onChangeText={set('text')} multiline maxLength={MAX_TEXT} style={styles.text} placeholder="Расскажите своими словами" />
           )}
           {details ? (
             <Appear style={styles.form}>
