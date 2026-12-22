@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Видеоаватар</title>
+<style>html,body{margin:0;height:100%;background:#143d36}video{width:100%;height:100%;object-fit:cover}</style>
+</head>
+<body>
+<video id="avatar" autoplay playsinline></video>
+<script src="/static/anam.js"></script>
+<script>
+// Живёт внутри WebView: приложение вызывает speak() и stop(), страница отвечает сообщениями.
+const params = new URLSearchParams(location.hash.slice(1));
+const tell = (type, message) => window.ReactNativeWebView?.postMessage(JSON.stringify({ type, message }));
+const post = async (path, body) => {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Сервер не ответил.');
+  return res;
+};
+let client, input, turn = 0;
+window.speak = async (text) => {
+  const id = ++turn;
+  try {
+    const pcm = new Uint8Array(await (await post('/api/tts/pcm', { archive: params.get('archive'), text })).arrayBuffer());
+    if (id !== turn) return;
+    for (let i = 0; i < pcm.length; i += 9600) input.sendAudioChunk(pcm.slice(i, i + 9600));
+    input.endSequence();
+    tell('talking');
+    setTimeout(() => { if (id === turn) tell('silent'); }, pcm.length / 48 + 1000);
+  } catch (e) { if (id === turn) tell('error', e.message); }
+};
+window.stop = () => { turn++; client?.interruptPersona(); input?.endSequence(); tell('silent'); };
+(async () => {
+  try {
+    const { sessionToken } = await (await post('/api/avatar-session', {})).json();
+    client = window.anam.createClient(sessionToken, { disableInputAudio: true });
+    client.addListener('CONNECTION_CLOSED', () => tell('closed'));
+    await client.streamToVideoElement('avatar');
+    input = client.createAgentAudioInputStream({ encoding: 'pcm_s16le', sampleRate: 24000, channels: 1 });
+    tell('ready');
+  } catch (e) { tell('failed', e.message); }
+})();
+</script>
+</body>
+</html>

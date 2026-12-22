@@ -1,0 +1,91 @@
+"""Архив хранится в JSON, записи и фотографии лежат рядом файлами."""
+
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import HTTPException, UploadFile
+
+from .config import DATA, MEDIA
+from .demo import DEMO
+
+DB = DATA / "archive.json"
+MAX_FILE = 25 * 1024 * 1024
+
+
+def _empty() -> dict:
+    return {
+        "person": {"name": "", "years": "", "photo": None, "consentAt": None, "voiceId": None},
+        "stories": [],
+    }
+
+
+mine: dict = json.loads(DB.read_text("utf-8")) if DB.exists() else _empty()
+
+
+def save() -> None:
+    tmp = DB.with_suffix(".tmp")
+    tmp.write_text(json.dumps(mine, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(tmp, DB)
+
+
+def pick(archive: str) -> dict:
+    return mine if archive == "mine" else DEMO
+
+
+def reset() -> None:
+    mine.clear()
+    mine.update(_empty())
+    save()
+    for file in MEDIA.iterdir():
+        file.unlink()
+
+
+def media_path(name: str) -> Path:
+    return MEDIA / Path(name).name
+
+
+def remove(name: str | None) -> None:
+    if name:
+        media_path(name).unlink(missing_ok=True)
+
+
+def sniff(data: bytes) -> tuple[str, str] | None:
+    """Тип по содержимому: телефоны присылают разные и не всегда верные заголовки."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image", "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image", "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image", "webp"
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "audio", "wav"
+    if data[4:8] == b"ftyp" and data[8:12] not in (b"heic", b"heix", b"mif1", b"msf1", b"avif"):
+        return "audio", "m4a"
+    if data[:4] == b"\x1a\x45\xdf\xa3":
+        return "audio", "webm"
+    if data[:3] == b"ID3" or (data[:1] == b"\xff" and len(data) > 1 and data[1] & 0xE0 == 0xE0):
+        return "audio", "mp3"
+    return None
+
+
+async def read_upload(file: UploadFile, kind: str) -> tuple[bytes, str]:
+    if (file.size or 0) > MAX_FILE:
+        raise HTTPException(413, "Файл больше 25 МБ. Запишите рассказ частями.")
+    data = await file.read()
+    found = sniff(data)
+    if not found or found[0] != kind:
+        raise HTTPException(
+            400,
+            "Фото нужно в формате JPG, PNG или WebP."
+            if kind == "image"
+            else "Неподдерживаемый формат записи.",
+        )
+    return data, found[1]
+
+
+def store(data: bytes, ext: str) -> str:
+    name = f"{uuid4()}.{ext}"
+    (MEDIA / name).write_bytes(data)
+    return name

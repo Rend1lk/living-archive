@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Живой архив",
+    "slug": "living-archive",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0f1110",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-status-bar",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Микрофон нужен, чтобы записывать рассказы и задавать вопросы голосом.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Фотографии нужны, чтобы добавить их к рассказам и портрету.",
+          "cameraPermission": false,
+          "microphonePermission": "Микрофон нужен, чтобы записывать рассказы и задавать вопросы голосом."
+        }
+      ],
+      "expo-asset"
+    ],
+    "scheme": "livingarchive",
+    "backgroundColor": "#0f1110"
+  }
+}
