@@ -21,5 +21,5 @@ def services() -> dict[str, bool]:
         "llm": bool(env("GEMINI_API_KEY")),
         "stt": bool(env("GROQ_API_KEY")),
         "voice": voice,
-        "avatar": bool(voice and env("ANAM_API_KEY") and env("ANAM_AVATAR_ID")),
+        "avatar": bool(voice and env("ANAM_API_KEY")),
     }

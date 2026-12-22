@@ -36,6 +36,7 @@ export const useAddStory = () => useArchiveMutation(({ fields, photo, audio }: N
 export const useDeleteStory = () => useArchiveMutation((id: string) => api.deleteStory(id));
 export const useSavePerson = () => useArchiveMutation(({ name, years, photo }: NewPerson) => api.savePerson(name, years, photo));
 export const useCloneVoice = () => useArchiveMutation((_: void) => api.cloneVoice());
+export const useCreateAvatar = () => useArchiveMutation((_: void) => api.createAvatar());
 export const useWipe = () => useArchiveMutation((_: void) => api.wipe());
 
 export const useAsk = () =>

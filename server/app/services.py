@@ -19,15 +19,25 @@ REASONS = {
 }
 
 
-async def call(service: str, method: str, url: str, timeout: float = 45, **kwargs) -> httpx.Response:
+async def call(
+    service: str,
+    method: str,
+    url: str,
+    timeout: float = 45,
+    allow: tuple[int, ...] = (),
+    reasons: dict[int, str] | None = None,
+    **kwargs,
+) -> httpx.Response:
+    """allow: коды ошибок, которые считаем успехом. reasons: пояснения к кодам для этого запроса."""
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.request(method, url, **kwargs)
     except httpx.HTTPError as e:
         raise HTTPException(502, f"{service} не отвечает. Проверьте интернет.") from e
-    if res.is_error:
+    if res.is_error and res.status_code not in allow:
         log.error("[%s] %s %s", service, res.status_code, res.text[:500])
-        raise HTTPException(502, f"{service}: {REASONS.get(res.status_code, f'ошибка {res.status_code}')}.")
+        reason = {**REASONS, **(reasons or {})}.get(res.status_code, f"ошибка {res.status_code}")
+        raise HTTPException(502, f"{service}: {reason}.")
     return res
 
 
@@ -149,7 +159,11 @@ async def create_voice(clips: list[tuple[str, bytes]]) -> str:
 
 async def delete_voice(voice_id: str) -> None:
     await call(
-        "Fish Audio", "DELETE", f"https://api.fish.audio/model/{quote(voice_id, safe='')}", headers=_fish()
+        "Fish Audio",
+        "DELETE",
+        f"https://api.fish.audio/model/{quote(voice_id, safe='')}",
+        allow=(404,),  # уже удалён
+        headers=_fish(),
     )
 
 
@@ -168,15 +182,52 @@ async def tts(text: str, voice_id: str, fmt: str) -> bytes:
     return res.content
 
 
-async def avatar_token() -> str:
-    persona = {"avatarId": env("ANAM_AVATAR_ID"), "enableAudioPassthrough": True}
-    if model := env("ANAM_AVATAR_MODEL"):
+def _anam() -> dict[str, str]:
+    if not env("ANAM_API_KEY"):
+        raise HTTPException(503, "Нужен ANAM_API_KEY в файле .env.")
+    return {"authorization": f"Bearer {env('ANAM_API_KEY')}"}
+
+
+async def create_avatar(name: str, photo: bytes) -> str:
+    """Говорящее лицо из одной фотографии. Имя человека сервису не передаём."""
+    res = await call(
+        "Anam",
+        "POST",
+        "https://api.anam.ai/v1/avatars",
+        timeout=150,
+        reasons={
+            400: "фото не подошло, попробуйте другое",
+            409: "этот аватар уже создаётся, подождите минуту",
+            422: "фото не подошло. Нужен один человек, лицо чётко видно, без рук в кадре",
+        },
+        headers=_anam(),
+        data={"displayName": "Living archive"},
+        files={"imageFile": (name, photo)},
+    )
+    return res.json()["id"]
+
+
+async def delete_avatar(avatar_id: str) -> None:
+    """hard стирает у Anam и саму фотографию."""
+    await call(
+        "Anam",
+        "DELETE",
+        f"https://api.anam.ai/v1/avatars/{quote(avatar_id, safe='')}",
+        allow=(404,),  # уже удалён
+        headers=_anam(),
+        params={"hard": "true"},
+    )
+
+
+async def avatar_token(avatar_id: str, model: str = "") -> str:
+    persona = {"avatarId": avatar_id, "enableAudioPassthrough": True}
+    if model:
         persona["avatarModel"] = model
     res = await call(
         "Anam",
         "POST",
         "https://api.anam.ai/v1/auth/session-token",
-        headers={"authorization": f"Bearer {env('ANAM_API_KEY')}"},
+        headers=_anam(),
         json={"personaConfig": persona},
     )
     return res.json()["sessionToken"]

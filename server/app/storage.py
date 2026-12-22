@@ -16,12 +16,29 @@ MAX_FILE = 25 * 1024 * 1024
 
 def _empty() -> dict:
     return {
-        "person": {"name": "", "years": "", "photo": None, "consentAt": None, "voiceId": None},
+        "person": {
+            "name": "",
+            "years": "",
+            "photo": None,
+            "consentAt": None,
+            "voiceId": None,
+            "avatarConsentAt": None,
+            "avatarId": None,
+        },
         "stories": [],
     }
 
 
-mine: dict = json.loads(DB.read_text("utf-8")) if DB.exists() else _empty()
+def _load() -> dict:
+    data = _empty()
+    if DB.exists():
+        saved = json.loads(DB.read_text("utf-8"))
+        # В архивах, записанных раньше, новых полей ещё нет.
+        data = {**data, **saved, "person": {**data["person"], **saved["person"]}}
+    return data
+
+
+mine: dict = _load()
 
 
 def save() -> None:

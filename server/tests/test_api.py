@@ -1,3 +1,7 @@
+import asyncio
+import json
+
+import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -98,3 +102,81 @@ def test_voice_consent_cache_and_wipe(monkeypatch):
     monkeypatch.setattr(ext, "delete_voice", delete)
     assert client.delete("/api/archive").status_code == 200
     assert list(MEDIA.iterdir()) == [] and not storage.mine["person"]["voiceId"]
+
+
+def test_avatar_from_portrait(monkeypatch):
+    calls = []
+
+    async def create(name, photo):
+        assert photo == JPG
+        calls.append("create")
+        return f"face-{calls.count('create')}"
+
+    async def delete(avatar_id):
+        calls.append(f"delete {avatar_id}")
+
+    async def token(avatar_id, model):
+        return f"{avatar_id} {model}"
+
+    async def refuse(_):
+        raise HTTPException(502, "Anam не отвечает.")
+
+    monkeypatch.setattr(ext, "create_avatar", create)
+    monkeypatch.setattr(ext, "delete_avatar", delete)
+    monkeypatch.setattr(ext, "avatar_token", token)
+    for key, value in {"FISH_API_KEY": "x", "ANAM_API_KEY": "x", "ANAM_AVATAR_ID": "demo-face"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("ANAM_AVATAR_MODEL", "cara-3")
+
+    def session(archive):
+        return client.post("/api/avatar-session", json={"archive": archive})
+
+    # Лицо демо-персонажа не достаётся чужому архиву.
+    assert session("demo").json()["sessionToken"] == "demo-face cara-3"
+    assert session("mine").status_code == 503
+    assert not client.get("/api/state?archive=mine").json()["hasAvatar"]
+
+    assert client.post("/api/avatar", json={"consent": True}).status_code == 400  # нет портрета
+    client.post("/api/person", data={"name": "Айгуль"}, files={"photo": ("p", JPG)})
+    assert client.post("/api/avatar", json={"consent": False}).status_code == 400
+    assert client.post("/api/avatar", json={"consent": True}).status_code == 200
+    assert client.post("/api/avatar", json={"consent": True}).status_code == 200
+    assert calls == ["create", "create", "delete face-1"]
+    assert session("mine").json()["sessionToken"] == "face-2 "
+    assert client.get("/api/state?archive=mine").json()["hasAvatar"]
+
+    monkeypatch.setattr(ext, "delete_avatar", refuse)
+    assert client.delete("/api/archive").status_code == 502
+    assert storage.mine["person"]["avatarId"] == "face-2"
+    monkeypatch.setattr(ext, "delete_avatar", delete)
+    assert client.delete("/api/archive").status_code == 200
+    assert calls[-1] == "delete face-2" and not storage.mine["person"]["avatarId"]
+
+
+def test_archive_saved_before_avatars_still_opens():
+    old = {"person": {"name": "Айгуль", "years": "", "photo": None, "consentAt": None, "voiceId": None}, "stories": []}
+    storage.DB.write_text(json.dumps(old), "utf-8")
+    person = storage._load()["person"]
+    assert person["name"] == "Айгуль" and person["avatarId"] is None
+
+
+def test_anam_requests(monkeypatch):
+    """Настоящие запросы к Anam, но без сети."""
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "DELETE":
+            return httpx.Response(404)
+        return httpx.Response(422 if b"bad" in request.content else 201, json={"id": "face"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ext.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setenv("ANAM_API_KEY", "key")
+    assert asyncio.run(ext.create_avatar("p.jpg", JPG)) == "face"
+    assert seen[0].headers["authorization"] == "Bearer key"
+    assert b'name="imageFile"; filename="p.jpg"' in seen[0].content and b"image/jpeg" in seen[0].content
+    asyncio.run(ext.delete_avatar("face"))  # 404: уже удалён, это не ошибка
+    assert str(seen[1].url).endswith("/v1/avatars/face?hard=true")
+    with pytest.raises(HTTPException, match="лицо чётко видно"):
+        asyncio.run(ext.create_avatar("p.jpg", b"bad"))

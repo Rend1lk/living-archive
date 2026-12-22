@@ -28,6 +28,7 @@ from .storage import mine
 log = logging.getLogger("uvicorn.error")
 STATIC = Path(__file__).parent / "static"
 Archive = Literal["demo", "mine"]
+MAX_AVATAR_PHOTO = 4_500_000  # предел Anam
 
 
 def Text(limit: int, minimum: int = 0):
@@ -62,9 +63,19 @@ def voice_for(archive: Archive) -> str | None:
     return (mine["person"]["voiceId"] if archive == "mine" else env("FISH_DEMO_VOICE_ID")) or None
 
 
+def avatar_for(archive: Archive) -> str | None:
+    """Лицо из .env только у «Примера»: чужое лицо в «Моём архиве» показывать нельзя."""
+    return (mine["person"]["avatarId"] if archive == "mine" else env("ANAM_AVATAR_ID")) or None
+
+
 @api.get("/state")
 def state(archive: Archive = "demo") -> dict:
-    return {"services": services(), "hasVoice": bool(voice_for(archive)), **storage.pick(archive)}
+    return {
+        "services": services(),
+        "hasVoice": bool(voice_for(archive)),
+        "hasAvatar": bool(avatar_for(archive)),
+        **storage.pick(archive),
+    }
 
 
 class Turn(BaseModel):
@@ -156,12 +167,12 @@ async def save_person(
     return person
 
 
-class VoiceIn(BaseModel):
+class ConsentIn(BaseModel):
     consent: bool
 
 
 @api.post("/voice")
-async def clone_voice(body: VoiceIn) -> dict:
+async def clone_voice(body: ConsentIn) -> dict:
     if not body.consent:
         raise HTTPException(400, "Без согласия владельца голоса клон не создаётся.")
     names = [s["audio"] for s in mine["stories"] if s["audio"]][-10:]
@@ -207,18 +218,50 @@ async def tts_pcm(body: TtsIn) -> Response:
     return Response(await ext.tts(body.text, _voice_or_503(body.archive), "pcm"), media_type="audio/pcm")
 
 
+@api.post("/avatar")
+async def create_avatar(body: ConsentIn) -> dict:
+    """Видеоаватар «Моего архива» из портрета владельца."""
+    if not body.consent:
+        raise HTTPException(400, "Без согласия человека на фото аватар не создаётся.")
+    photo = mine["person"]["photo"]
+    if not photo:
+        raise HTTPException(400, "Сначала добавьте портрет.")
+    data = storage.media_path(photo).read_bytes()
+    if len(data) > MAX_AVATAR_PHOTO:
+        raise HTTPException(400, "Портрет больше 4,5 МБ. Выберите фото поменьше.")
+    old = mine["person"]["avatarId"]
+    avatar_id = await ext.create_avatar(photo, data)
+    mine["person"].update(avatarId=avatar_id, avatarConsentAt=datetime.now(UTC).isoformat())
+    storage.save()
+    if old:
+        try:
+            await ext.delete_avatar(old)
+        except HTTPException as e:
+            log.error("Старый аватар не удалён: %s", e.detail)
+    return {"ok": True}
+
+
+class AvatarSessionIn(BaseModel):
+    archive: Archive
+
+
 @api.post("/avatar-session")
-async def avatar_session() -> dict:
-    if not services()["avatar"]:
-        raise HTTPException(503, "Для аватара нужны ANAM_API_KEY, ANAM_AVATAR_ID и FISH_API_KEY.")
-    return {"sessionToken": await ext.avatar_token()}
+async def avatar_session(body: AvatarSessionIn) -> dict:
+    avatar_id = avatar_for(body.archive)
+    if not services()["avatar"] or not avatar_id:
+        raise HTTPException(503, "Видеоаватар для этого архива не настроен.")
+    # Модель из .env подобрана под аватар «Примера», свой аватар Anam запускает на подходящей ему.
+    model = env("ANAM_AVATAR_MODEL") if body.archive == "demo" else ""
+    return {"sessionToken": await ext.avatar_token(avatar_id, model)}
 
 
 @api.delete("/archive")
 async def wipe() -> dict:
-    # Сначала голос у стороннего сервиса: если не вышло, архив остаётся и можно повторить.
+    # Сначала голос и лицо у сторонних сервисов: если не вышло, архив остаётся и можно повторить.
     if voice := mine["person"]["voiceId"]:
         await ext.delete_voice(voice)
+    if avatar := mine["person"]["avatarId"]:
+        await ext.delete_avatar(avatar)
     storage.reset()
     return {"ok": True}
 

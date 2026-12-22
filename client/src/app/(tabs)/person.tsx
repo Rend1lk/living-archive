@@ -10,7 +10,7 @@ import { Button, Card, Empty, Field, type IconName, PhotoField, Row, T } from '.
 import { useArchive } from '../../lib/archive';
 import { serverUrl } from '../../lib/connection';
 import { confirmDelete, toast } from '../../lib/dialogs';
-import { useArchiveState, useCloneVoice, useSavePerson, useWipe } from '../../lib/queries';
+import { useArchiveState, useCloneVoice, useCreateAvatar, useSavePerson, useWipe } from '../../lib/queries';
 import { useSound } from '../../lib/sound';
 import { colors, space } from '../../lib/theme';
 import type { ArchiveState } from '../../lib/types';
@@ -35,9 +35,10 @@ export default function PersonScreen() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
 
-  const [sheet, setSheet] = useState<'person' | 'voice' | null>(null);
+  const [sheet, setSheet] = useState<'person' | 'voice' | 'avatar' | null>(null);
   const { mutateAsync: updatePerson } = useSavePerson();
   const { mutateAsync: createClone } = useCloneVoice();
+  const { mutateAsync: createAvatar } = useCreateAvatar();
   const { mutateAsync: wipeArchive } = useWipe();
 
   // Ключи сервисов меняют на компьютере, поэтому при каждом открытии экрана спрашиваем сервер заново.
@@ -61,8 +62,13 @@ export default function PersonScreen() {
     setSheet(null);
     toast('Клон голоса создан');
   };
+  const makeAvatar = async () => {
+    await createAvatar();
+    setSheet(null);
+    toast(mine?.hasVoice ? 'Видеоаватар создан' : 'Готово. Осталось создать клон голоса');
+  };
   const wipe = async () => {
-    if (!(await confirmDelete('Удалить весь «Мой архив»: рассказы, записи, фото и клон голоса? Восстановить будет нельзя.'))) return;
+    if (!(await confirmDelete('Удалить весь «Мой архив»: рассказы, записи, фото, клон голоса и видеоаватар? Восстановить будет нельзя.'))) return;
     stop();
     await wipeArchive();
     clearDraft();
@@ -77,6 +83,11 @@ export default function PersonScreen() {
     : 'Сначала запишите голосом хотя бы один рассказ.';
 
   const person = mine?.person;
+  const avatarStatus = !services?.avatar ? 'Чтобы портрет заговорил, впишите ANAM_API_KEY и FISH_API_KEY в файл server/.env и перезапустите сервер.'
+    : !person?.photo ? 'Добавьте портрет: из него получится видео, где человек сам рассказывает и двигает губами и бровями.'
+    : !mine?.hasAvatar ? 'Портрет оживёт: в «Разговоре» человек будет сам отвечать с живой мимикой.'
+    : mine.hasVoice ? 'Создан. В «Разговоре» откройте «Мой архив» и нажмите на камеру. Если смените портрет, создайте его заново.'
+    : 'Лицо готово. Чтобы оно заговорило, создайте клон голоса.';
 
   if (!mine) {
     return (
@@ -108,6 +119,16 @@ export default function PersonScreen() {
       </View>
 
       <View style={styles.group}>
+        <T kind="heading">Видеоаватар</T>
+        <Card style={styles.padded}>
+          <T>{avatarStatus}</T>
+          {services?.avatar && !person?.photo
+            ? <Button title="Добавить портрет" onPress={() => setSheet('person')} />
+            : <Button title={mine.hasAvatar ? 'Создать заново' : 'Оживить портрет'} onPress={() => setSheet('avatar')} disabled={!services?.avatar} />}
+        </Card>
+      </View>
+
+      <View style={styles.group}>
         <T kind="heading">Подключения</T>
         <Card>
           {SERVICES.map(([key, label, provider, icon], i) => (
@@ -128,12 +149,12 @@ export default function PersonScreen() {
 
       <View style={styles.group}>
         <T kind="heading">Удаление</T>
-        <T kind="muted">Удаляет рассказы, записи, фотографии и клон голоса. Восстановить их нельзя.</T>
+        <T kind="muted">Удаляет рассказы, записи, фотографии, клон голоса и видеоаватар. Восстановить их нельзя.</T>
         <Button kind="danger" icon="trash-outline" title="Удалить мой архив" onPress={wipe} />
       </View>
 
       <Sheet open={sheet === 'person'} onClose={() => setSheet(null)} onClosed={clearDraft} title="Владелец архива">
-        <PhotoField label="Портрет" uri={photo} current={person?.photo && api.media(person.photo)} onChange={setPhoto} />
+        <PhotoField square label="Портрет" uri={photo} current={person?.photo && api.media(person.photo)} onChange={setPhoto} />
         <Field label="Имя" value={name} onChangeText={setName} maxLength={80} autoComplete="name" />
         <Field label="О себе одной строкой" value={years} onChangeText={setYears} maxLength={80} placeholder="родилась в 1950 году, Алматы" />
         <Button title="Сохранить" onPress={savePerson} disabled={!name.trim()} />
@@ -143,24 +164,43 @@ export default function PersonScreen() {
         <T>Архив будет отвечать голосом, похожим на настоящий. Записи отправятся в Fish Audio.</T>
         <Card style={styles.consent}>
           <T style={styles.grow}>Я владелец этого голоса или получил(а) его прямое согласие на создание клона.</T>
-          <Switch
-            value={consent}
-            onValueChange={setConsent}
-            accessibilityLabel="Согласие владельца голоса"
-            trackColor={{ true: colors.brand, false: colors.sunken }}
-            thumbColor={colors.surface}
-            ios_backgroundColor={colors.sunken}
-          />
+          <Consent value={consent} onChange={setConsent} label="Согласие владельца голоса" />
         </Card>
         <Button title="Создать клон голоса" onPress={cloneVoice} disabled={!consent || !services?.voice || !clips} />
       </Sheet>
+
+      <Sheet open={sheet === 'avatar'} onClose={() => setSheet(null)} onClosed={() => setConsent(false)} title="Видеоаватар">
+        {person && <View style={styles.center}><Portrait person={person} size={132} /></View>}
+        <T>Лучше всего подходит чёткое фото одного взрослого человека: смотрит в камеру, рот закрыт, видны плечи, рук в кадре нет. Портрет отправится в Anam.</T>
+        <Card style={styles.consent}>
+          <T style={styles.grow}>На фото я или взрослый человек, который прямо согласился на создание видеоаватара.</T>
+          <Consent value={consent} onChange={setConsent} label="Согласие человека на фото" />
+        </Card>
+        <Button title="Создать видеоаватар" onPress={makeAvatar} disabled={!consent} />
+        <T kind="caption" style={styles.centered}>Может занять пару минут. Не закрывайте приложение.</T>
+      </Sheet>
     </Screen>
+  );
+}
+
+function Consent({ value, onChange, label }: { value: boolean; onChange: (value: boolean) => void; label: string }) {
+  return (
+    <Switch
+      value={value}
+      onValueChange={onChange}
+      accessibilityLabel={label}
+      trackColor={{ true: colors.brand, false: colors.sunken }}
+      thumbColor={colors.surface}
+      ios_backgroundColor={colors.sunken}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   grow: { flex: 1, gap: 2 },
   profile: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, padding: space.l },
+  center: { alignItems: 'center' },
+  centered: { textAlign: 'center' },
   wide: { width: '100%' },
   group: { gap: space.m, marginTop: space.m },
   padded: { padding: space.l, gap: 16 },

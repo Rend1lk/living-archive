@@ -31,7 +31,7 @@ export function createApi(url: string) {
           signal: abort.signal,
         });
       } catch {
-        throw new Error(`Сервер не отвечает: ${url}. Проверьте, что он запущен, телефон в той же сети Wi-Fi и порт открыт в файрволе компьютера.`);
+        throw new Error(`Сервер не отвечает: ${url}. Проверьте интернет на телефоне и что сервер запущен.`);
       }
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -61,6 +61,7 @@ export function createApi(url: string) {
     savePerson: async (name: string, years: string, photo: string | null) =>
       request('POST', '/api/person', await form({ name, years }, { photo })),
     cloneVoice: () => request('POST', '/api/voice', { consent: true }),
+    createAvatar: () => request('POST', '/api/avatar', { consent: true }, 170_000),
     speech: async (archive: ArchiveName, text: string) =>
       (await request<{ file: string }>('POST', '/api/tts', { archive, text })).file,
     wipe: () => request('DELETE', '/api/archive'),

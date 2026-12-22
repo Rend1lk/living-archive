@@ -171,7 +171,7 @@ function Talk() {
     );
   }
 
-  const { person, stories, services, hasVoice } = state;
+  const { person, stories, services, hasVoice, hasAvatar } = state;
   const talking = playing === 'speech' || avatarTalking;
   const compact = !!log.length || keyboard;
   const suggestions = (archive === 'demo' ? DEMO_QUESTIONS : stories.slice(-4).map((s) => s.question || s.title))
@@ -194,7 +194,7 @@ function Talk() {
 
   const actions = (
     <>
-      {services.avatar && hasVoice && Platform.OS !== 'web' && (
+      {services.avatar && hasAvatar && hasVoice && Platform.OS !== 'web' && (
         <IconButton
           kind="onBrand"
           icon={avatarOn ? 'videocam-off-outline' : 'videocam-outline'}

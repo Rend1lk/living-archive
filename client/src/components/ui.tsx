@@ -102,11 +102,19 @@ export function Field({ label, style, onFocus, onBlur, ...props }: TextInputProp
   );
 }
 
-export function PhotoField({ label, uri, current, onChange }: { label: string; uri: string | null; current?: string | null; onChange: (uri: string | null) => void }) {
+type PhotoFieldProps = {
+  label: string;
+  uri: string | null;
+  current?: string | null;
+  square?: boolean;
+  onChange: (uri: string | null) => void;
+};
+
+export function PhotoField({ label, uri, current, square, onChange }: PhotoFieldProps) {
   const shown = uri ?? current;
   const pick = async () => {
     try {
-      const next = await pickPhoto();
+      const next = await pickPhoto(square);
       if (next) onChange(next);
     } catch (e) {
       notifyError(e);

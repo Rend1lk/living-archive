@@ -10,6 +10,7 @@ export type Story = {
 export type ArchiveState = {
   services: { llm: boolean; stt: boolean; voice: boolean; avatar: boolean };
   hasVoice: boolean;
+  hasAvatar: boolean;
   person: Person;
   stories: Story[];
 };

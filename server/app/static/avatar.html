@@ -8,8 +8,9 @@
 </head>
 <body>
 <video id="avatar" autoplay playsinline></video>
-<script src="/static/anam.js"></script>
+<script src="static/anam.js"></script>
 <script>
+// Пути без ведущего /: сервер может стоять за префиксом, например /invu.
 // Живёт внутри WebView: приложение вызывает speak() и stop(), страница отвечает сообщениями.
 const params = new URLSearchParams(location.hash.slice(1));
 const tell = (type, message) => window.ReactNativeWebView?.postMessage(JSON.stringify({ type, message }));
@@ -22,7 +23,7 @@ let client, input, turn = 0;
 window.speak = async (text) => {
   const id = ++turn;
   try {
-    const pcm = new Uint8Array(await (await post('/api/tts/pcm', { archive: params.get('archive'), text })).arrayBuffer());
+    const pcm = new Uint8Array(await (await post('api/tts/pcm', { archive: params.get('archive'), text })).arrayBuffer());
     if (id !== turn) return;
     for (let i = 0; i < pcm.length; i += 9600) input.sendAudioChunk(pcm.slice(i, i + 9600));
     input.endSequence();
@@ -33,7 +34,7 @@ window.speak = async (text) => {
 window.stop = () => { turn++; client?.interruptPersona(); input?.endSequence(); tell('silent'); };
 (async () => {
   try {
-    const { sessionToken } = await (await post('/api/avatar-session', {})).json();
+    const { sessionToken } = await (await post('api/avatar-session', { archive: params.get('archive') })).json();
     client = window.anam.createClient(sessionToken, { disableInputAudio: true });
     client.addListener('CONNECTION_CLOSED', () => tell('closed'));
     await client.streamToVideoElement('avatar');
