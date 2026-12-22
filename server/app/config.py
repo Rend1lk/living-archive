@@ -18,7 +18,7 @@ def env(name: str, default: str = "") -> str:
 def services() -> dict[str, bool]:
     voice = bool(env("FISH_API_KEY"))
     return {
-        "llm": bool(env("GEMINI_API_KEY")),
+        "llm": bool(env("ALEM_API_KEY")),
         "stt": bool(env("GROQ_API_KEY")),
         "voice": voice,
         "avatar": bool(voice and env("ANAM_API_KEY")),

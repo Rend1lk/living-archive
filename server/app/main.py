@@ -38,7 +38,7 @@ def Text(limit: int, minimum: int = 0):
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     names = {
-        "llm": "Ответы (Gemini)",
+        "llm": "Ответы (Alem Plus)",
         "stt": "Речь (Groq)",
         "voice": "Голос (Fish)",
         "avatar": "Аватар (Anam)",

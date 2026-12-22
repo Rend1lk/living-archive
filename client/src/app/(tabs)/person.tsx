@@ -16,7 +16,7 @@ import { colors, space } from '../../lib/theme';
 import type { ArchiveState } from '../../lib/types';
 
 const SERVICES: [keyof ArchiveState['services'], string, string, IconName][] = [
-  ['llm', 'Ответы ИИ', 'Gemini', 'sparkles-outline'],
+  ['llm', 'Ответы ИИ', 'Qwen, Alem Plus', 'sparkles-outline'],
   ['stt', 'Распознавание речи', 'Groq', 'mic-outline'],
   ['voice', 'Клон голоса', 'Fish Audio', 'volume-medium-outline'],
   ['avatar', 'Видеоаватар', 'Anam', 'videocam-outline'],

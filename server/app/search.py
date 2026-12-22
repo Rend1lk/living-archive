@@ -78,6 +78,8 @@ def verify(raw: dict, stories: list[dict]) -> dict | None:
     by_id = {s["id"]: s for s in stories}
     sources: dict[str, dict] = {}
     for s in raw.get("sources") or []:
+        if not isinstance(s, dict):
+            continue
         story = by_id.get(s.get("id"))
         quote = str(s.get("quote") or "").strip()
         q = words(quote)

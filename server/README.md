@@ -23,7 +23,7 @@ FastAPI, Python 3.12+, пакеты через [uv](https://docs.astral.sh/uv/).
 Запуск там: `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --root-path /invu`. Процесс нужен один: архив хранится в его памяти и в `data/`. Проверка: https://api.aiogramer.dev/invu/api/state должен вернуть JSON.
 
 - `app/main.py`: маршруты
-- `app/services.py`: Gemini, Groq, Fish Audio, Anam
+- `app/services.py`: Alem Plus (Qwen), Groq, Fish Audio, Anam
 - `app/search.py`: поиск по архиву и проверка цитат
 - `app/storage.py`: хранение в `data/`
 - `app/static/avatar.html`: страница видеоаватара для WebView

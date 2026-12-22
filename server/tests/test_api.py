@@ -48,14 +48,14 @@ def test_blank_story_and_path_escape():
     assert client.get("/media/..%2Farchive.json").status_code == 404
 
 
-def test_gemini_failure_falls_back_to_literal_story(monkeypatch):
+def test_llm_failure_falls_back_to_literal_story(monkeypatch):
     async def broken(*_):
-        raise HTTPException(502, "Gemini: исчерпан лимит.")
+        raise HTTPException(502, "Alem Plus: исчерпан лимит.")
 
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
-    monkeypatch.setattr(ext, "gemini", broken)
+    monkeypatch.setenv("ALEM_API_KEY", "x")
+    monkeypatch.setattr(ext, "llm", broken)
     r = client.post("/api/ask", json={"archive": "demo", "question": "Кем ты работала?"}).json()
-    assert r["found"] and r["warning"].startswith("Gemini")
+    assert r["found"] and r["warning"].startswith("Alem Plus")
 
 
 def test_invented_answer_is_hidden(monkeypatch):
@@ -66,8 +66,8 @@ def test_invented_answer_is_hidden(monkeypatch):
             "sources": [{"id": "demo-1", "quote": "я летала на Луну"}],
         }
 
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
-    monkeypatch.setattr(ext, "gemini", liar)
+    monkeypatch.setenv("ALEM_API_KEY", "x")
+    monkeypatch.setattr(ext, "llm", liar)
     assert not client.post("/api/ask", json={"archive": "demo", "question": "Ты летала?"}).json()["found"]
 
 
@@ -182,7 +182,7 @@ def test_anam_requests(monkeypatch):
         asyncio.run(ext.create_avatar("p.jpg", b"bad"))
 
 
-def test_slow_gemini_does_not_hold_the_conversation(monkeypatch):
+def test_slow_llm_does_not_hold_the_conversation(monkeypatch):
     seen = []
 
     def slow(request: httpx.Request) -> httpx.Response:
@@ -191,8 +191,33 @@ def test_slow_gemini_does_not_hold_the_conversation(monkeypatch):
 
     real = httpx.AsyncClient
     monkeypatch.setattr(ext.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(slow), **kw))
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.setenv("ALEM_API_KEY", "x")
     r = client.post("/api/ask", json={"archive": "demo", "question": "Кем ты работала?"}).json()
-    assert r["found"] and r["warning"] == "Gemini отвечает слишком долго."
-    assert seen[0].extensions["timeout"]["read"] == ext.GEMINI_WAIT
-    assert json.loads(seen[0].content)["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert r["found"] and r["warning"] == "Alem Plus отвечает слишком долго."
+    assert seen[0].extensions["timeout"]["read"] == ext.LLM_WAIT
+    assert json.loads(seen[0].content)["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_alem_answer_with_noise_is_understood(monkeypatch, strict):
+    """Рассуждения и разметка вокруг JSON не мешают, а отказ от лишних параметров не ломает ответ."""
+    seen = []
+    quote = "Последнее яблоко в карман спрятал"
+    out = {"found": True, "answer": "На вокзале.", "sources": ["мусор", {"id": "demo-1", "quote": quote}]}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        assert str(request.url) == "https://llm.alem.ai/v1/chat/completions"
+        assert request.headers["authorization"] == "Bearer x" and body["model"] == "qwen3-6"
+        if strict and "response_format" in body:
+            return httpx.Response(400, json={"error": "unknown field"})
+        text = f"<think>{{думаю}}</think>\n```json\n{json.dumps(out)}\n```"
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ext.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    monkeypatch.setenv("ALEM_API_KEY", "x")
+    r = client.post("/api/ask", json={"archive": "demo", "question": "Где вы встретились?"}).json()
+    assert r == {"found": True, "answer": "На вокзале.", "sources": [{"id": "demo-1", "quote": quote}]}
+    assert len(seen) == (2 if strict else 1)
