@@ -12,7 +12,7 @@ FastAPI, Python 3.12+, пакеты через [uv](https://docs.astral.sh/uv/).
 
 ## За nginx
 
-Приложение ждёт сервер по адресу https://aiogramer.dev/invu. Этот блок ставьте в `server` с HTTPS:
+Приложение ждёт сервер по адресу https://api.aiogramer.dev/invu. Этот блок ставьте в `server` с HTTPS:
 
     location ^~ /invu/ {
         proxy_pass http://127.0.0.1:8000/;  # слеш в конце отрезает /invu
@@ -20,7 +20,7 @@ FastAPI, Python 3.12+, пакеты через [uv](https://docs.astral.sh/uv/).
         proxy_read_timeout 180s;
     }
 
-Запуск там: `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --root-path /invu`. Процесс нужен один: архив хранится в его памяти и в `data/`. Проверка: https://aiogramer.dev/invu/api/state должен вернуть JSON.
+Запуск там: `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --root-path /invu`. Процесс нужен один: архив хранится в его памяти и в `data/`. Проверка: https://api.aiogramer.dev/invu/api/state должен вернуть JSON.
 
 - `app/main.py`: маршруты
 - `app/services.py`: Gemini, Groq, Fish Audio, Anam

@@ -180,3 +180,19 @@ def test_anam_requests(monkeypatch):
     assert str(seen[1].url).endswith("/v1/avatars/face?hard=true")
     with pytest.raises(HTTPException, match="лицо чётко видно"):
         asyncio.run(ext.create_avatar("p.jpg", b"bad"))
+
+
+def test_slow_gemini_does_not_hold_the_conversation(monkeypatch):
+    seen = []
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        raise httpx.ReadTimeout("долго", request=request)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ext.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(slow), **kw))
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    r = client.post("/api/ask", json={"archive": "demo", "question": "Кем ты работала?"}).json()
+    assert r["found"] and r["warning"] == "Gemini отвечает слишком долго."
+    assert seen[0].extensions["timeout"]["read"] == ext.GEMINI_WAIT
+    assert json.loads(seen[0].content)["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}

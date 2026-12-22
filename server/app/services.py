@@ -11,11 +11,13 @@ from .config import env
 from .search import answer_literally, not_found, verify
 
 log = logging.getLogger("uvicorn.error")
+GEMINI_WAIT = 12  # секунд: дальше лучше показать дословный рассказ, чем держать человека в тишине
 REASONS = {
     401: "ключ не подошёл",
     402: "закончился баланс",
     403: "доступ запрещён",
     429: "исчерпан лимит, подождите немного",
+    503: "сервис перегружен, попробуйте позже",
 }
 
 
@@ -32,6 +34,8 @@ async def call(
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.request(method, url, **kwargs)
+    except httpx.TimeoutException as e:
+        raise HTTPException(502, f"{service} отвечает слишком долго.") from e
     except httpx.HTTPError as e:
         raise HTTPException(502, f"{service} не отвечает. Проверьте интернет.") from e
     if res.is_error and res.status_code not in allow:
@@ -47,11 +51,17 @@ async def gemini(system: str, user: dict, schema: dict) -> dict:
         "Gemini",
         "POST",
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        timeout=GEMINI_WAIT,
         headers={"x-goog-api-key": env("GEMINI_API_KEY")},
         json={
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(user, ensure_ascii=False)}]}],
-            "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema},
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "responseSchema": schema,
+                # Ответ короткий и по готовым рассказам: долгие рассуждения только задерживают разговор.
+                "thinkingConfig": {"thinkingLevel": "low"},
+            },
         },
     )
     try:
