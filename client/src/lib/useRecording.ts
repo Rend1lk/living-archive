@@ -10,6 +10,8 @@ import { useSound } from './sound';
 // Речи хватает моно: файл вдвое меньше.
 const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 96000 };
 
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 /** Запись до maxSeconds. Уход с экрана отменяет её. */
 export function useRecording(maxSeconds: number, onDone: (uri: string) => void) {
   const recorder = useAudioRecorder(OPTIONS);

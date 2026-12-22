@@ -18,10 +18,10 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.ink,
+        tabBarActiveTintColor: colors.brand,
         tabBarInactiveTintColor: colors.soft,
-        tabBarLabelStyle: { fontFamily: fonts.regular, fontSize: 11, lineHeight: 14 },
-        tabBarStyle: { height: 60 + bottom, backgroundColor: colors.ground, borderTopColor: colors.line },
+        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14 },
+        tabBarStyle: { height: 60 + bottom, backgroundColor: colors.surface, borderTopColor: colors.line },
         tabBarHideOnKeyboard: true,
       }}>
       <Tabs.Screen name="index" options={{ title: 'Разговор', tabBarIcon: icon('chatbubble-outline') }} />

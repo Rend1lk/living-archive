@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useR
 
 import { useArchive } from './archive';
 import { notify } from './dialogs';
+import { useSpeech } from './queries';
 
 type Value = {
   /** Что сейчас звучит: имя файла, 'speech' или null. */
@@ -18,6 +19,7 @@ const Context = createContext<Value | null>(null);
 /** Один плеер на приложение, чтобы ответы и записи не звучали одновременно. */
 export function SoundProvider({ children }: { children: ReactNode }) {
   const { api, archive, state } = useArchive();
+  const { mutateAsync: synthesize } = useSpeech();
   const player = useAudioPlayer(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const turn = useRef(0);
@@ -63,14 +65,14 @@ export function SoundProvider({ children }: { children: ReactNode }) {
     };
     if (!state?.hasVoice) return systemVoice();
     try {
-      const file = await api.speech(archive, text);
+      const file = await synthesize({ archive, text });
       if (id === turn.current) play(file, 'speech');
     } catch (e) {
       if (id !== turn.current) return;
       notify(`${e instanceof Error ? e.message : ''} Читает голос телефона.`.trim());
       systemVoice();
     }
-  }, [api, archive, play, state?.hasVoice, stop]);
+  }, [archive, play, state?.hasVoice, stop, synthesize]);
 
   return <Context.Provider value={{ playing, playFile, speak, stop }}>{children}</Context.Provider>;
 }

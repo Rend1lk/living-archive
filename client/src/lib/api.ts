@@ -31,13 +31,14 @@ export function createApi(url: string) {
           signal: abort.signal,
         });
       } catch {
-        throw new Error('Сервер не отвечает. Проверьте, что он запущен и телефон в той же сети Wi-Fi.');
+        throw new Error(`Сервер не отвечает: ${url}. Проверьте, что он запущен, телефон в той же сети Wi-Fi и порт открыт в файрволе компьютера.`);
       }
       const json = await res.json().catch(() => null);
       if (!res.ok) {
         const detail = json?.detail;
         throw new Error(typeof detail === 'string' ? detail : 'Проверьте заполненные поля.');
       }
+      if (json === null) throw new Error(`По адресу ${url} отвечает не сервер архива.`);
       return json as T;
     } finally {
       clearTimeout(timer);

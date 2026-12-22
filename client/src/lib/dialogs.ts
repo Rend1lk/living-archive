@@ -6,6 +6,19 @@ export function notify(message: string) {
   else Alert.alert('Живой архив', message);
 }
 
+type Listener = (message: string) => void;
+let listener: Listener | null = null;
+
+/** Короткое «готово» поверх экрана. Для ошибок есть notify: их нельзя пропустить. */
+export const toast = (message: string) => listener?.(message);
+
+export function onToast(next: Listener) {
+  listener = next;
+  return () => {
+    if (listener === next) listener = null;
+  };
+}
+
 export const notifyError = (e: unknown) => notify(e instanceof Error ? e.message : 'Что-то пошло не так.');
 
 export function confirmDelete(message: string): Promise<boolean> {

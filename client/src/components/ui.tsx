@@ -1,35 +1,37 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import {
-  ActivityIndicator, Image, Pressable, type StyleProp, StyleSheet, Text, TextInput, type TextInputProps, type TextProps,
-  View, type ViewStyle,
+  ActivityIndicator, Image, type StyleProp, StyleSheet, Text, TextInput, type TextInputProps, type TextProps, View, type ViewStyle,
 } from 'react-native';
 
-import { useArchive } from '../lib/archive';
 import { notifyError } from '../lib/dialogs';
 import { pickPhoto } from '../lib/photo';
-import { useSound } from '../lib/sound';
-import { colors, fonts } from '../lib/theme';
+import { colors, fonts, radius, shadow, space, type } from '../lib/theme';
+import { Appear, Press } from './motion';
 
-type Kind = 'body' | 'title' | 'heading' | 'muted' | 'story' | 'warning';
+export type IconName = ComponentProps<typeof Ionicons>['name'];
 
-export function T({ kind = 'body', style, ...props }: TextProps & { kind?: Kind }) {
-  const role = kind === 'title' || kind === 'heading' ? 'header' : undefined;
-  return <Text accessibilityRole={role} {...props} style={[styles[kind], style]} />;
+const HEADERS = ['display', 'title', 'heading'];
+
+export function T({ kind = 'body', style, ...props }: TextProps & { kind?: keyof typeof type }) {
+  return <Text accessibilityRole={HEADERS.includes(kind) ? 'header' : undefined} {...props} style={[type[kind], style]} />;
 }
 
 type ButtonProps = {
   title: string;
   onPress: () => unknown;
-  kind?: 'primary' | 'quiet' | 'danger' | 'live';
+  kind?: 'primary' | 'quiet' | 'danger';
+  icon?: IconName;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
+const buttonInk = { primary: colors.onBrand, quiet: colors.brand, danger: colors.danger };
+
 /** Пока обработчик не завершился, кнопка занята. Ошибку показывает сама. */
-export function Button({ title, onPress, kind = 'primary', disabled, style }: ButtonProps) {
+export function Button({ title, onPress, kind = 'primary', icon, disabled, style }: ButtonProps) {
   const [busy, setBusy] = useState(false);
-  const color = disabled ? colors.soft : kind === 'danger' ? colors.danger : kind === 'quiet' ? colors.ink : colors.ground;
+  const color = disabled ? colors.soft : buttonInk[kind];
   const press = async () => {
     setBusy(true);
     try {
@@ -41,117 +43,175 @@ export function Button({ title, onPress, kind = 'primary', disabled, style }: Bu
     }
   };
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Press
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPress={press}
-      style={({ pressed }) => [styles.button, styles[`${kind}Button`], disabled && styles.off, (pressed || busy) && styles.dim, style]}>
-      {busy && <ActivityIndicator size="small" color={color} />}
+      style={[styles.button, styles[kind], disabled && styles.off, style]}>
+      {busy ? <ActivityIndicator size="small" color={color} /> : icon && <Ionicons name={icon} size={20} color={color} />}
       <Text style={[styles.buttonText, { color }]}>{title}</Text>
-    </Pressable>
+    </Press>
   );
 }
 
 type IconButtonProps = {
-  icon: ComponentProps<typeof Ionicons>['name'];
+  icon: IconName;
   label: string;
   onPress: () => void;
-  kind?: 'primary' | 'quiet' | 'live';
+  kind?: 'primary' | 'quiet' | 'live' | 'onBrand';
   disabled?: boolean;
 };
 
 export function IconButton({ icon, label, onPress, kind = 'quiet', disabled }: IconButtonProps) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Press
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={4}
+      scaleTo={0.9}
       onPress={onPress}
-      style={({ pressed }) => [styles.icon, styles[`${kind}Button`], disabled && styles.off, pressed && styles.dim]}>
-      <Ionicons name={icon} size={20} color={disabled ? colors.soft : kind === 'quiet' ? colors.ink : colors.ground} />
-    </Pressable>
+      style={[styles.icon, styles[kind], disabled && styles.off]}>
+      <Ionicons name={icon} size={20} color={disabled ? colors.soft : kind === 'quiet' ? colors.brand : colors.onBrand} />
+    </Press>
   );
 }
 
-export function Field({ label, style, ...props }: TextInputProps & { label: string }) {
+export function Field({ label, style, onFocus, onBlur, ...props }: TextInputProps & { label: string }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} placeholderTextColor={colors.soft} keyboardAppearance="dark" {...props} style={[styles.input, style]} />
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={colors.hint}
+        selectionColor={colors.brand}
+        cursorColor={colors.brand}
+        {...props}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={[styles.input, focused && styles.focused, style]}
+      />
     </View>
   );
 }
 
 export function PhotoField({ label, uri, current, onChange }: { label: string; uri: string | null; current?: string | null; onChange: (uri: string | null) => void }) {
   const shown = uri ?? current;
+  const pick = async () => {
+    try {
+      const next = await pickPhoto();
+      if (next) onChange(next);
+    } catch (e) {
+      notifyError(e);
+    }
+  };
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      {shown && <Image source={{ uri: shown }} style={styles.preview} accessibilityLabel="Выбранная фотография" />}
-      <View style={styles.row}>
-        <Button kind="quiet" title={shown ? 'Выбрать другую' : 'Выбрать фото'} onPress={async () => {
-          const next = await pickPhoto();
-          if (next) onChange(next);
-        }} />
-        {uri && <Button kind="quiet" title="Убрать" onPress={() => onChange(null)} />}
+      <View style={styles.photoRow}>
+        <Press accessibilityLabel={shown ? `${label}: выбрать другую` : `${label}: выбрать`} onPress={pick} style={styles.photo}>
+          {shown
+            ? <Image source={{ uri: shown }} style={StyleSheet.absoluteFill} accessibilityLabel="Выбранная фотография" />
+            : <Ionicons name="image-outline" size={26} color={colors.soft} />}
+        </Press>
+        <View style={styles.photoActions}>
+          <Button kind="quiet" title={shown ? 'Выбрать другую' : 'Выбрать фото'} onPress={pick} />
+          {uri && <Button kind="quiet" title="Убрать" onPress={() => onChange(null)} />}
+        </View>
       </View>
     </View>
   );
 }
 
-export function StoryMedia({ title, photo, audio }: { title: string; photo?: string | null; audio?: string | null }) {
-  const { api } = useArchive();
-  const { playing, playFile, stop } = useSound();
-  return (
+/** Белая группа. Строки внутри разделяет Row. */
+export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+type RowProps = {
+  title: string;
+  value?: string;
+  icon?: IconName;
+  /** Значок справа: шеврон, стрелка, галочка. */
+  end?: IconName;
+  first?: boolean;
+  selected?: boolean;
+  danger?: boolean;
+  onPress?: () => void;
+};
+
+export function Row({ title, value, icon, end, first, selected, danger, onPress }: RowProps) {
+  const color = danger ? colors.danger : colors.brand;
+  const content = (
     <>
-      {photo && <Image source={{ uri: api.media(photo) }} style={styles.photo} accessibilityLabel={`Фотография к рассказу «${title}»`} />}
-      {audio && (
-        <Button
-          kind="quiet"
-          style={styles.start}
-          title={playing === audio ? 'Остановить запись' : 'Слушать оригинал'}
-          onPress={() => (playing === audio ? stop() : playFile(audio))}
-        />
-      )}
+      {icon && <Ionicons name={icon} size={20} color={color} />}
+      <View style={[styles.rowBody, !first && styles.rowLine]}>
+        <View style={styles.grow}>
+          <T style={danger && { color }}>{title}</T>
+          {value && <T kind="caption">{value}</T>}
+        </View>
+        {end && <Ionicons name={end} size={18} color={selected ? colors.brand : colors.soft} />}
+      </View>
     </>
+  );
+  if (!onPress) return <View style={styles.row}>{content}</View>;
+  return <Press accessibilityState={{ selected }} scaleTo={0.985} onPress={onPress} style={styles.row}>{content}</Press>;
+}
+
+/** Пустой экран или ошибка: что случилось и что сделать. */
+export function Empty({ icon, title, text, action }: { icon: IconName; title: string; text: string; action?: ReactNode }) {
+  return (
+    <Appear style={styles.empty}>
+      <View style={styles.emptyIcon}><Ionicons name={icon} size={28} color={colors.brand} /></View>
+      <T kind="heading" style={styles.centered}>{title}</T>
+      <T kind="muted" style={styles.centered}>{text}</T>
+      {action && <View style={styles.emptyAction}>{action}</View>}
+    </Appear>
   );
 }
 
-export function Card({ children }: { children: ReactNode }) {
-  return <View style={styles.card}>{children}</View>;
-}
-
 const styles = StyleSheet.create({
-  body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24, color: colors.ink },
-  title: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, color: colors.ink },
-  heading: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 26, color: colors.ink },
-  muted: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, color: colors.soft },
-  story: { fontFamily: fonts.story, fontSize: 18, lineHeight: 29, color: colors.ink },
-  warning: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, color: colors.accent },
+  grow: { flex: 1 },
   button: {
-    minHeight: 48, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 24,
-    flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
+    minHeight: 52, paddingHorizontal: space.l, paddingVertical: space.m, borderRadius: radius.full,
+    flexDirection: 'row', gap: space.s, alignItems: 'center', justifyContent: 'center',
   },
-  buttonText: { fontFamily: fonts.bold, fontSize: 16, flexShrink: 1, textAlign: 'center' },
-  primaryButton: { backgroundColor: colors.ink },
-  quietButton: { backgroundColor: colors.card },
-  dangerButton: { backgroundColor: colors.card },
-  liveButton: { backgroundColor: colors.accent },
-  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  off: { backgroundColor: colors.card },
-  dim: { opacity: 0.45 },
-  field: { gap: 8 },
-  label: { fontFamily: fonts.regular, fontSize: 14, color: colors.soft },
+  buttonText: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 22, flexShrink: 1, textAlign: 'center' },
+  primary: { backgroundColor: colors.brand },
+  quiet: { backgroundColor: colors.brandSoft },
+  danger: { backgroundColor: colors.liveSoft },
+  live: { backgroundColor: colors.live },
+  onBrand: { backgroundColor: colors.brandRaised },
+  off: { backgroundColor: colors.sunken },
+  icon: { width: 44, height: 44, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
+  field: { gap: space.s },
+  label: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, color: colors.soft },
   input: {
-    minHeight: 50, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12,
-    backgroundColor: colors.card, color: colors.ink, fontFamily: fonts.regular, fontSize: 16,
+    minHeight: 52, paddingHorizontal: 16, paddingVertical: 14, borderRadius: radius.s, borderWidth: 1, borderColor: colors.line,
+    backgroundColor: colors.surface, color: colors.ink, fontFamily: fonts.regular, fontSize: 16,
   },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  start: { alignSelf: 'flex-start' },
-  preview: { width: 120, height: 120, borderRadius: 12 },
-  photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, backgroundColor: colors.card },
-  card: { borderLeftWidth: 2, borderLeftColor: colors.line, paddingLeft: 14, gap: 12 },
+  focused: { borderColor: colors.brand },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  photo: {
+    width: 88, height: 88, borderRadius: radius.m, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.sunken,
+  },
+  photoActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
+  card: { backgroundColor: colors.surface, borderRadius: radius.m, borderCurve: 'continuous', ...shadow.card },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 16 },
+  rowBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 56, paddingVertical: space.m, paddingRight: 16 },
+  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  empty: { alignItems: 'center', gap: space.s, paddingVertical: space.xl, paddingHorizontal: space.l },
+  emptyIcon: {
+    width: 64, height: 64, borderRadius: radius.full, marginBottom: space.s,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.brandSoft,
+  },
+  emptyAction: { marginTop: space.m },
+  centered: { textAlign: 'center' },
 });

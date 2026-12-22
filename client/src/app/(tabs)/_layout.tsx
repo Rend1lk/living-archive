@@ -9,28 +9,27 @@ const { Trigger } = NativeTabs;
 export default function TabsLayout() {
   return (
     <NativeTabs
-      tintColor={colors.ink}
-      iconColor={{ default: colors.soft, selected: colors.ink }}
-      labelStyle={{ default: { color: colors.soft }, selected: { color: colors.ink } }}
+      tintColor={colors.brand}
+      iconColor={{ default: colors.soft, selected: colors.brand }}
+      labelStyle={{ default: { color: colors.soft }, selected: { color: colors.brand } }}
       // На iPhone фон панели рисует система, поэтому цвет задаём только Android.
-      backgroundColor={Platform.OS === 'android' ? colors.ground : undefined}
-      indicatorColor={colors.raised}
-      blurEffect="systemChromeMaterialDark"
-      minimizeBehavior="onScrollDown">
-      {/* Внизу разговора поле ввода, отступ под панель экран задаёт сам. */}
+      backgroundColor={Platform.OS === 'android' ? colors.surface : undefined}
+      indicatorColor={colors.brandSoft}
+      blurEffect="systemChromeMaterialLight">
+      {/* Отступ под панель экраны задают сами (TabBarInset): автоматический срабатывает не везде. */}
       <Trigger name="index" disableAutomaticContentInsets>
         <Trigger.Icon sf={{ default: 'bubble.left', selected: 'bubble.left.fill' }} md="chat_bubble" />
         <Trigger.Label>Разговор</Trigger.Label>
       </Trigger>
-      <Trigger name="stories">
+      <Trigger name="stories" disableAutomaticContentInsets>
         <Trigger.Icon sf={{ default: 'book', selected: 'book.fill' }} md="menu_book" />
         <Trigger.Label>Рассказы</Trigger.Label>
       </Trigger>
-      <Trigger name="record">
+      <Trigger name="record" disableAutomaticContentInsets>
         <Trigger.Icon sf={{ default: 'mic', selected: 'mic.fill' }} md="mic" />
         <Trigger.Label>Записать</Trigger.Label>
       </Trigger>
-      <Trigger name="person">
+      <Trigger name="person" disableAutomaticContentInsets>
         <Trigger.Icon sf={{ default: 'person', selected: 'person.fill' }} md="person" />
         <Trigger.Label>Владелец</Trigger.Label>
       </Trigger>
