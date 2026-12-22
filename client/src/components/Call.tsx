@@ -320,7 +320,7 @@ function Control({ icon, title, on, hangUp, onPress }: ControlProps) {
   );
 }
 
-const glass = 'rgba(11, 31, 27, 0.6)';
+const glass = 'rgba(33, 12, 27, 0.6)';
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.brand },
@@ -334,14 +334,14 @@ const styles = StyleSheet.create({
   // Затемнение по краям: белый текст читается на любом видео.
   top: {
     alignItems: 'center', gap: space.xs, paddingHorizontal: space.l, paddingBottom: space.xl, pointerEvents: 'none',
-    backgroundImage: 'linear-gradient(to bottom, rgba(11, 31, 27, 0.75), rgba(11, 31, 27, 0))',
+    backgroundImage: 'linear-gradient(to bottom, rgba(33, 12, 27, 0.75), rgba(33, 12, 27, 0))',
   },
   title: { flexDirection: 'row', alignItems: 'baseline', gap: space.s },
   time: { color: colors.onBrandSoft, fontVariant: ['tabular-nums'] },
   status: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 24 },
   bottom: {
     gap: space.l, paddingHorizontal: space.l, paddingTop: space.xl, width: '100%', pointerEvents: 'box-none',
-    backgroundImage: 'linear-gradient(to top, rgba(11, 31, 27, 0.8), rgba(11, 31, 27, 0))',
+    backgroundImage: 'linear-gradient(to top, rgba(33, 12, 27, 0.8), rgba(33, 12, 27, 0))',
   },
   captions: { width: '100%', maxWidth: 560, alignSelf: 'center', borderRadius: radius.m, overflow: 'hidden', backgroundColor: glass },
   lines: { padding: 16, gap: space.s },
